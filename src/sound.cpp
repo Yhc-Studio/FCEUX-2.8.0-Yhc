@@ -515,7 +515,10 @@ static DECLFR(StatusRead)
 	int x;
 	uint8 ret;
 
-	ret = SIRQStat;
+	// $4015 bit 5 is undriven/open-bus. The rest of this register is read
+	// through the RP2A03 internal bus; x6502.cpp therefore preserves X.DB
+	// across the read while still returning this value to the CPU.
+	ret = SIRQStat | (X.DB & 0x20);
 
 	for (x = 0; x < 4; x++) ret |= lengthcount[x] ? (1 << x) : 0;
 	if (DMCSize) ret |= 0x10;
@@ -657,6 +660,10 @@ static INLINE void DMCDMA(void)
 {
 	if (DMCSize && !DMCHaveDMA)
 	{
+		// Tell the CPU core that RDY was effectively asserted by a DMC fetch
+		// during the instruction currently being serviced.  Unstable SH*
+		// stores have a documented data-path quirk in this situation.
+		X6502_NotifyDmcDma();
 		X6502_DMR(0x8000 + DMCAddress);
 		X6502_DMR(0x8000 + DMCAddress);
 		X6502_DMR(0x8000 + DMCAddress);

@@ -113,6 +113,8 @@ void TriggerNMI2(void);
 
 uint8 X6502_DMR(uint32 A);
 void X6502_DMW(uint32 A, uint8 V);
+// Called by the APU when a DMC DMA steals CPU bus cycles.
+void X6502_NotifyDmcDma(void);
 void X6502_AddCycles(int cycles);
 
 void X6502_IRQBegin(int w);

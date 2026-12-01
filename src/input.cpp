@@ -156,7 +156,9 @@ static DECLFR(JPRead)
 	if(DumpInputFile)
 		fputc(ret,DumpInputFile);
 
-	ret|=X.DB&0xC0;
+	// Bits 5-7 are not driven by a standard controller and therefore
+	// retain the current CPU data-bus value.
+	ret|=X.DB&0xE0;
 
 	return(ret);
 }

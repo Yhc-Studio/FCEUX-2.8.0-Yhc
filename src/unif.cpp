@@ -729,6 +729,7 @@ static BMAPPING bmap[] = {
 	{ "Yhc-MMC3-Cart",  Mapper500_UNIF5_Init, 0 },
 	{ "Yhc-MMC5-Cart",  Mapper500_UNIF6_Init, 0 },
 	{ "Yhc-VRC-Hybrid-Cart",  Mapper500_UNIF7_Init, 0 },
+	{ "TL8125A",  TL8125A_Init, 0 },
 	{ 0, 0, 0 }
 };
 

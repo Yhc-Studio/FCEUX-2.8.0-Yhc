@@ -40,6 +40,23 @@ uint8 encryptOpcodesConfig = 0;
 uint8 encryptOpcodesPending = 0;
 uint8 encryptOpcodesPendingMode = 0;
 
+// AccuracyCoin Page 10 / RP2A03 RDY quirk tracking.
+// FCEUX currently services DMC DMA from the per-instruction sound hook rather
+// than directly inside each CPU bus cycle.  Remember whether that hook stole
+// cycles for a DMC fetch so the unstable SH* stores can reproduce the silicon
+// behavior seen when RDY is asserted immediately before their dummy-read cycle.
+static uint8 dmcDmaDuringCurrentInstruction = 0;
+
+void X6502_NotifyDmcDma(void)
+{
+ dmcDmaDuringCurrentInstruction = 1;
+}
+
+static INLINE uint8 X6502_SHHadDmcDma(void)
+{
+ return dmcDmaDuringCurrentInstruction;
+}
+
 // R4.2.1 debugger safety guard. CPU execution continues to use the actual
 // encryptOpcodes state below; this flag controls only debugger/disassembler
 // presentation. It is enabled exclusively by OneBus/VTxx board power/reset.
@@ -238,26 +255,37 @@ static INLINE uint8 RdMem(unsigned int A)
  // Stage 3.6.6c v1.1: direct CartBR read fast path.
  // Preserve the handler table as authority. Only bypass the indirect call
  // when this exact address is currently mapped to side-effect-free CartBR.
+ //
+ // RP2A03 accuracy note: $4015 is read through the CPU/APU internal bus.
+ // The CPU receives the APU status value, but that read does not replace the
+ // value being driven/held on the external CPU data bus.
  readfunc stage366cReader = ARead[A];
+ uint8 readValue;
  if (stage366cReader == CartBR)
  {
   uint8* stage366cBase = Page[A >> 11];
-  _DB = stage366cBase ? *(uint8*)((uintptr_t)stage366cBase + (uintptr_t)A) : X.DB;
+  readValue = stage366cBase ? *(uint8*)((uintptr_t)stage366cBase + (uintptr_t)A) : X.DB;
  }
  else
  {
-  _DB = stage366cReader(A);
+  readValue = stage366cReader(A);
  }
-  if (readMemHook)
-  {
-      readMemHook->call(A, _DB);
-  }
- return(_DB);
+
+ if (A != 0x4015)
+  _DB = readValue;
+
+ if (readMemHook)
+ {
+  readMemHook->call(A, readValue);
+ }
+ return(readValue);
 }
 
 //normal memory write
 static INLINE void WrMem(unsigned int A, uint8 V)
 {
+	// Every CPU write cycle drives the external data bus.
+	_DB = V;
 	BWrite[A](A,V);
   if (writeMemHook)
   {
@@ -279,6 +307,8 @@ static INLINE uint8 RdRAM(unsigned int A)
 
 static INLINE void WrRAM(unsigned int A, uint8 V)
 {
+  // Internal RAM writes still drive the CPU data bus.
+  _DB=V;
 	RAM[A]=V;
   if (writeMemHook)
   {
@@ -289,17 +319,20 @@ static INLINE void WrRAM(unsigned int A, uint8 V)
 uint8 X6502_DMR(uint32 A)
 {
  ADDCYC(1);
- _DB=ARead[A](A);
+ uint8 readValue=ARead[A](A);
+ if (A != 0x4015)
+  _DB=readValue;
   if (readMemHook)
   {
-      readMemHook->call(A, _DB);
+      readMemHook->call(A, readValue);
   }
- return(_DB);
+ return(readValue);
 }
 
 void X6502_DMW(uint32 A, uint8 V)
 {
  ADDCYC(1);
+ _DB=V;
  BWrite[A](A,V);
   if (writeMemHook)
   {
@@ -439,7 +472,7 @@ static uint8 ZNTable[256];
  if((target^tmp)&0x100)  \
  {  \
   target&=0xFFFF;  \
-  RdMem(target^0x100);  \
+  RdMem((target&0x00FF)|(tmp&0xFF00));  \
   ADDCYC(1);  \
  }  \
 }
@@ -496,7 +529,7 @@ static uint8 ZNTable[256];
  if((target^rt)&0x100)  \
  {  \
   target&=0xFFFF;  \
-  RdMem(target^0x100);  \
+  RdMem((target&0x00FF)|(rt&0xFF00));  \
   ADDCYC(1);  \
  }  \
 }
@@ -515,6 +548,43 @@ static uint8 ZNTable[256];
  target+=_Y;  \
  target&=0xFFFF; \
  RdMem((target&0x00FF)|(rt&0xFF00));  \
+}
+
+/* AccuracyCoin / RP2A03 unstable SH* stores.
+ *
+ * SHA/AHX, SHX, SHY and SHS/TAS use the unindexed base-address high
+ * byte for the stored value, but a page crossing can also corrupt the
+ * high byte of the final write address.  Keep the normal indexed-store
+ * dummy read, then apply that address-bus corruption separately.
+ *
+ * If a DMC DMA asserts RDY immediately before the dummy-read cycle, the
+ * NMOS quirk changes only the value path: the register value is written
+ * without the usual AND against (base high + 1).  Page-cross address
+ * corruption remains active.
+ */
+#define GetSH_ABI(target, base, index, valueReg, value) \
+{ \
+ GetAB(base); \
+ target=(base+(index))&0xFFFF; \
+ RdMem((target&0x00FF)|(base&0xFF00)); \
+ value=X6502_SHHadDmcDma() ? (uint8)(valueReg) : (uint8)((valueReg)&(((base>>8)+1)&0xFF)); \
+ if(((target^base)&0xFF00)!=0) \
+  target=(target&0x00FF)|((((target>>8)&(valueReg))&0xFF)<<8); \
+}
+
+#define GetSH_IY(target, base, valueReg, value) \
+{ \
+ uint8 shzp; \
+ shzp=RdMem(_PC); \
+ _PC++; \
+ base=RdRAM(shzp); \
+ shzp++; \
+ base|=RdRAM(shzp)<<8; \
+ target=(base+_Y)&0xFFFF; \
+ RdMem((target&0x00FF)|(base&0xFF00)); \
+ value=X6502_SHHadDmcDma() ? (uint8)(valueReg) : (uint8)((valueReg)&(((base>>8)+1)&0xFF)); \
+ if(((target^base)&0xFF00)!=0) \
+  target=(target&0x00FF)|((((target>>8)&(valueReg))&0xFF)<<8); \
 }
 
 /* Now come the macros to wrap up all of the above stuff addressing mode functions
@@ -748,6 +818,10 @@ extern int test; test++;
    _tcount=0;
    if(MapIRQHook) MapIRQHook(temp);
    
+   // The sound hook below may perform a DMC DMA.  Reset the per-opcode
+   // marker immediately before servicing it; SH*/TAS consumes the result later
+   // in this same instruction.
+   dmcDmaDuringCurrentInstruction = 0;
    if (!overclocking)
    {
     int32 soundtemp = temp;

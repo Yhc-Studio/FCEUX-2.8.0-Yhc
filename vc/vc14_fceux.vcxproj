@@ -825,6 +825,7 @@ xcopy /y /d "$(ProjectDir)\..\src\drivers\win\7z_64.dll" "$(OutDir)"</Command>
     <ClCompile Include="..\src\boards\rt-01.cpp" />
     <ClCompile Include="..\src\boards\sa-9602b.cpp" />
     <ClCompile Include="..\src\boards\sb-2000.cpp" />
+    <ClCompile Include="..\src\boards\TL8125A.cpp" />
     <ClCompile Include="..\src\boards\transformer.cpp" />
     <ClCompile Include="..\src\boards\unrom512.cpp" />
     <ClCompile Include="..\src\boards\vrc1.cpp" />
@@ -1364,6 +1365,7 @@ xcopy /y /d "$(ProjectDir)\..\src\drivers\win\7z_64.dll" "$(OutDir)"</Command>
     <ClInclude Include="..\src\boards\latch.h" />
     <ClInclude Include="..\src\boards\lpc_d6_synth.h" />
     <ClInclude Include="..\src\boards\msm6585.h" />
+    <ClInclude Include="..\src\boards\TL8125A.h" />
     <ClInclude Include="..\src\boards\vrcirq.h" />
     <ClInclude Include="..\src\cart.h" />
     <ClInclude Include="..\src\cheat.h" />

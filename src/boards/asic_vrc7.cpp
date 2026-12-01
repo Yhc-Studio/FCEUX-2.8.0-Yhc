@@ -22,6 +22,7 @@
 
 #include "mapinc.h"
 #include "asic_vrc7.h"
+#include <vector>
 
 
 #include "emu2413.h"  // Same FM core as existing Mapper 85; unique ASIC instance.
@@ -81,6 +82,11 @@ static int32 VRC7ASIC_CurrentVolume = -1;
  */
 static int VRC7ASIC_NSFMode = 0;
 
+int VRC7_getCHRBank(uint8 bank)
+{
+	return VRC7_chr[bank & 7];
+}
+
 static INLINE int32 VRC7ASIC_ClampVolume(int32 v)
 {
 	if (v < 0) return 0;
@@ -128,6 +134,61 @@ static void VRC7ASIC_FillScaled(int32* dst, int count, int quality)
 	VRC7ASIC_CurrentVolume = targetVolume;
 }
 
+/*
+ * Mapper 500.7 VRC7 cartridge/menu volume control.
+ *
+ * Keep the *original* OPLL_fillbuf call count, sample count, quality, and
+ * destination buffer.  This matters for short FM notes on Mapper 85-style
+ * music engines.  Snapshot the previous mixed samples, render the FM once,
+ * then scale only the change made by that FM render.  This works whether
+ * the linked emu2413 build adds to or replaces the destination samples.
+ *
+ * Volume 256 is completely bit-identical to the old cartridge path;
+ * volume 0 restores the incoming mix (mute FM, keep NES APU), while the
+ * optional 1..512 range uses 64-bit arithmetic for safe scaling.
+ * The FM core continues advancing even while muted.
+ */
+static void VRC7ASIC_FillCartridgeVolume(int32* dst, int count, int quality)
+{
+	if (!dst || !VRC7ASIC_OpLL || count <= 0) return;
+
+	const int32 target = VRC7ASIC_ClampVolume(FSettings.VRC7Volume);
+	if (VRC7ASIC_CurrentVolume < 0)
+		VRC7ASIC_CurrentVolume = target;
+	const int32 start = VRC7ASIC_CurrentVolume;
+
+	if (target == 256 && start == 256) {
+		// Preserve the original Mapper 85/VRC7 audio path exactly.
+		OPLL_fillbuf(VRC7ASIC_OpLL, dst, count, quality);
+		return;
+	}
+
+	// Reuse capacity between audio callbacks; do not split the OPLL render
+	// into sub-blocks, which could alter short-SFX sample timing.
+	static std::vector<int32> before;
+	before.resize((size_t)count);
+	for (int i = 0; i < count; ++i) before[i] = dst[i];
+
+	OPLL_fillbuf(VRC7ASIC_OpLL, dst, count, quality);
+
+	for (int i = 0; i < count; ++i) {
+		int32 gain;
+		if (target == 0) {
+			gain = 0;  // Exact immediate mute, no FM remainder.
+		}
+		else if (start == target) {
+			gain = target;
+		}
+		else {
+			// Smooth nonzero gain changes within this single sound block.
+			gain = start + (int32)(((int64)(target - start) * (i + 1)) / count);
+		}
+		const int64 contribution = (int64)dst[i] - (int64)before[i];
+		dst[i] = (int32)((int64)before[i] + contribution * gain / 256);
+	}
+	VRC7ASIC_CurrentVolume = target;
+}
+
 void VRC7ASIC_DoSound(void) {
 	int32 z, a;
 	if (FSettings.soundq >= 1)
@@ -144,7 +205,7 @@ void VRC7ASIC_DoSound(void) {
 		 * confirmation SFX when the NSF additive/scaled path is used for carts.
 		 */
 		if (!VRC7ASIC_NSFMode)
-			OPLL_fillbuf(VRC7ASIC_OpLL, &Wave[VRC7ASIC_dwave], a, 1);
+			VRC7ASIC_FillCartridgeVolume(&Wave[VRC7ASIC_dwave], a, 1);
 		else
 			VRC7ASIC_FillScaled(&Wave[VRC7ASIC_dwave], a, 1);
 	}
@@ -155,7 +216,7 @@ void VRC7ASIC_UpdateNeo(int32* Wave, int Count) {
 	if (VRC7ASIC_OpLL && Count)
 	{
 		if (!VRC7ASIC_NSFMode)
-			OPLL_fillbuf(VRC7ASIC_OpLL, Wave, Count, 4);
+			VRC7ASIC_FillCartridgeVolume(Wave, Count, 4);
 		else
 			VRC7ASIC_FillScaled(Wave, Count, 4);
 	}
@@ -168,7 +229,7 @@ void VRC7ASIC_Update(int Count) {
 	if (VRC7ASIC_OpLL && a)
 	{
 		if (!VRC7ASIC_NSFMode)
-			OPLL_fillbuf(VRC7ASIC_OpLL, &Wave[VRC7ASIC_dwave], a, 1);
+			VRC7ASIC_FillCartridgeVolume(&Wave[VRC7ASIC_dwave], a, 1);
 		else
 			VRC7ASIC_FillScaled(&Wave[VRC7ASIC_dwave], a, 1);
 	}
@@ -181,8 +242,8 @@ static void VRC7ASIC_RateChange(void) {
 }
 
 static void VRC7ASIC_Kill(void) {
-    if (VRC7ASIC_OpLL) OPLL_delete(VRC7ASIC_OpLL);
-    VRC7ASIC_OpLL = NULL;
+	if (VRC7ASIC_OpLL) OPLL_delete(VRC7ASIC_OpLL);
+	VRC7ASIC_OpLL = NULL;
 	VRC7ASIC_CurrentVolume = -1;
 	VRC7ASIC_NSFMode = 0;
 }
@@ -192,48 +253,46 @@ static bool VRC7ASIC_preserveOnBind = false;
 static void VRC7ASIC_ESI(void) {
 	GameExpSound.RChange = VRC7ASIC_RateChange;
 	GameExpSound.Kill = VRC7ASIC_Kill;
-    if (!VRC7ASIC_OpLL)
-        VRC7ASIC_OpLL = OPLL_new(3579545, FSettings.SndRate ? FSettings.SndRate : 48000);
-    // Reinstall callbacks on SaveState load without resetting restored OPLL.
-    if (!VRC7ASIC_preserveOnBind) {
-        if (VRC7ASIC_OpLL) { OPLL_reset(VRC7ASIC_OpLL); OPLL_reset(VRC7ASIC_OpLL); }
-        VRC7ASIC_dwave = 0;
-        VRC7ASIC_CurrentVolume = VRC7ASIC_ClampVolume(FSettings.VRC7Volume);
-    }
+	if (!VRC7ASIC_OpLL)
+		VRC7ASIC_OpLL = OPLL_new(3579545, FSettings.SndRate ? FSettings.SndRate : 48000);
+	// Reinstall callbacks on SaveState load without resetting restored OPLL.
+	if (!VRC7ASIC_preserveOnBind) {
+		if (VRC7ASIC_OpLL) { OPLL_reset(VRC7ASIC_OpLL); OPLL_reset(VRC7ASIC_OpLL); }
+		VRC7ASIC_dwave = 0;
+		VRC7ASIC_CurrentVolume = VRC7ASIC_ClampVolume(FSettings.VRC7Volume);
+	}
 }
 
 
 static void VRC7ASIC_DetachSound(void) {
-    if (GameExpSound.Fill == VRC7ASIC_Update) GameExpSound.Fill = NULL;
-    if (GameExpSound.NeoFill == VRC7ASIC_UpdateNeo) GameExpSound.NeoFill = NULL;
-    if (GameExpSound.RChange == VRC7ASIC_RateChange) GameExpSound.RChange = NULL;
-    if (GameExpSound.Kill == VRC7ASIC_Kill) GameExpSound.Kill = NULL;
+	if (GameExpSound.Fill == VRC7ASIC_Update) GameExpSound.Fill = NULL;
+	if (GameExpSound.NeoFill == VRC7ASIC_UpdateNeo) GameExpSound.NeoFill = NULL;
+	if (GameExpSound.RChange == VRC7ASIC_RateChange) GameExpSound.RChange = NULL;
+	if (GameExpSound.Kill == VRC7ASIC_Kill) GameExpSound.Kill = NULL;
 }
 static void VRC7ASIC_ActivateSound(void) {
-    if (!VRC7ASIC_enableFM) return;
-    VRC7ASIC_ESI();
-    GameExpSound.Fill = VRC7ASIC_Update;
-    GameExpSound.NeoFill = VRC7ASIC_UpdateNeo;
+	if (!VRC7ASIC_enableFM) return;
+	VRC7ASIC_ESI();
+	GameExpSound.Fill = VRC7ASIC_Update;
+	GameExpSound.NeoFill = VRC7ASIC_UpdateNeo;
 }
 static void VRC7ASIC_ResetSound(void) {
-    VRC7ASIC_index = 0; VRC7ASIC_dwave = 0;
-    if (VRC7ASIC_OpLL) { OPLL_reset(VRC7ASIC_OpLL); OPLL_reset(VRC7ASIC_OpLL); }
+	VRC7ASIC_index = 0; VRC7ASIC_dwave = 0;
+	if (VRC7ASIC_OpLL) { OPLL_reset(VRC7ASIC_OpLL); OPLL_reset(VRC7ASIC_OpLL); }
 }
 
-void VRC7_syncWRAM (int OR) {
+void VRC7_syncWRAM(int OR) {
 	if (PRGsize[0x10]) setprg8r(0x10, 0x6000, OR);
 }
 
-void VRC7_syncPRG (int AND, int OR) {
+void VRC7_syncPRG(int AND, int OR) {
 	setprg8(0x8000, (VRC7_prg[0] & AND) | OR);
 	setprg8(0xA000, (VRC7_prg[1] & AND) | OR);
 	setprg8(0xC000, (VRC7_prg[2] & AND) | OR);
-	setprg8(0xE000,        (0xFF & AND) | OR);
+	setprg8(0xE000, (0xFF & AND) | OR);
 }
 
-int VRC7_getCHRBank(uint8 bank) { return VRC7_chr[bank & 7]; }
-
-void VRC7_syncCHR (int AND, int OR) {
+void VRC7_syncCHR(int AND, int OR) {
 	setchr1(0x0000, (VRC7_chr[0] & AND) | OR);
 	setchr1(0x0400, (VRC7_chr[1] & AND) | OR);
 	setchr1(0x0800, (VRC7_chr[2] & AND) | OR);
@@ -244,92 +303,94 @@ void VRC7_syncCHR (int AND, int OR) {
 	setchr1(0x1C00, (VRC7_chr[7] & AND) | OR);
 }
 
-void VRC7_syncMirror () {
-	setmirror(VRC7_misc &2? (VRC7_misc &1? MI_1: MI_0): VRC7_misc &1? MI_H: MI_V);
+void VRC7_syncMirror() {
+	setmirror(VRC7_misc & 2 ? (VRC7_misc & 1 ? MI_1 : MI_0) : VRC7_misc & 1 ? MI_H : MI_V);
 }
 
-DECLFR (VRC7_readWRAM) {
-	return VRC7_misc &0x80? CartBR(A): A >>8;
+DECLFR(VRC7_readWRAM) {
+	return VRC7_misc & 0x80 ? CartBR(A) : A >> 8;
 }
 
-DECLFW (VRC7_writeWRAM) {
-	if (VRC7_misc &0x80) CartBW(A, V);
+DECLFW(VRC7_writeWRAM) {
+	if (VRC7_misc & 0x80) CartBW(A, V);
 }
 
-DECLFW (VRC7_writeReg) {
+DECLFW(VRC7_writeReg) {
 	unsigned int index;
-	index = A &VRC7_A0? 1: 0;
-    // $9010/$9030: FM register index/data, with Mapper 85 A3/A4 alias.
-    // Never interpret $9030 as a PRG bank write.
-    if ((A & 0xF000) == 0x9000) {
-        if ((A & 0x0030) == 0x0010 && (A & VRC7_A0)) {
-            VRC7ASIC_index = V;
-            return;
-        }
-        if ((A & 0x0030) == 0x0030 && (A & VRC7_A0)) {
-            if (VRC7ASIC_enableFM && VRC7ASIC_OpLL && FSettings.SndRate) {
-                // Finish pending normal-quality FM samples before register change.
-                if (GameExpSound.Fill == VRC7ASIC_Update) VRC7ASIC_DoSound();
-                OPLL_writeReg(VRC7ASIC_OpLL, VRC7ASIC_index, V);
-            }
-            return;
-        }
-    }
-    switch (A >>12 &7) {
-		case 0:
-			VRC7_prg[index &1] = V;
-			VRC7_cbSync();
-			break;
-		case 1:
-			if (!index) {
-				VRC7_prg[2] = V;
-				VRC7_cbSync();
+	index = A & VRC7_A0 ? 1 : 0;
+	// $9010/$9030: FM register index/data, with Mapper 85 A3/A4 alias.
+	// Never interpret $9030 as a PRG bank write.
+	if ((A & 0xF000) == 0x9000) {
+		if ((A & 0x0030) == 0x0010 && (A & VRC7_A0)) {
+			VRC7ASIC_index = V;
+			return;
+		}
+		if ((A & 0x0030) == 0x0030 && (A & VRC7_A0)) {
+			if (VRC7ASIC_enableFM && VRC7ASIC_OpLL && FSettings.SndRate) {
+				// Finish pending normal-quality FM samples before register change.
+				if (GameExpSound.Fill == VRC7ASIC_Update) VRC7ASIC_DoSound();
+				OPLL_writeReg(VRC7ASIC_OpLL, VRC7ASIC_index, V);
 			}
-			break;
-		case 2: case 3: case 4: case 5:
-			VRC7_chr[(((A - 0xA000) >> 11) & 6) | index] = V;
+			return;
+		}
+	}
+	switch (A >> 12 & 7) {
+	case 0:
+		VRC7_prg[index & 1] = V;
+		VRC7_cbSync();
+		break;
+	case 1:
+		if (!index) {
+			VRC7_prg[2] = V;
 			VRC7_cbSync();
-			break;
-		case 6:	if (!index) {
-				VRC7_misc = V;
-				VRC7_cbSync();
-			} else
-				VRC7_latch = V;
-			break;
-		case 7:
-			if (!index) {
-				VRC7_mode = V;
-				if (VRC7_mode &0x02) {
-					VRC7_count = VRC7_latch;
-					VRC7_cycles = 341;
-				}
-				X6502_IRQEnd(FCEU_IQEXT);
-			} else {
-				VRC7_mode = (VRC7_mode & ~0x02) | ((VRC7_mode << 1) & 0x02);
-				X6502_IRQEnd(FCEU_IQEXT);
+		}
+		break;
+	case 2: case 3: case 4: case 5:
+		VRC7_chr[(((A - 0xA000) >> 11) & 6) | index] = V;
+		VRC7_cbSync();
+		break;
+	case 6:	if (!index) {
+		VRC7_misc = V;
+		VRC7_cbSync();
+	}
+		  else
+		VRC7_latch = V;
+		break;
+	case 7:
+		if (!index) {
+			VRC7_mode = V;
+			if (VRC7_mode & 0x02) {
+				VRC7_count = VRC7_latch;
+				VRC7_cycles = 341;
 			}
-			break;
+			X6502_IRQEnd(FCEU_IQEXT);
+		}
+		else {
+			VRC7_mode = (VRC7_mode & ~0x02) | ((VRC7_mode << 1) & 0x02);
+			X6502_IRQEnd(FCEU_IQEXT);
+		}
+		break;
 	}
 }
 
-void VRC7_cpuCycle (int a) {
-    while (a-- > 0) {
-        if (VRC7ASIC_pirateIRQ) {
-            // vrc7p.cpp: YOKO clone clocks only at PPU scanline cadence.
-            if (VRC7_mode & 0x02) {
-                VRC7_cycles -= 3;
-                if (VRC7_cycles <= 0) {
-                    VRC7_cycles += 341;
-                    if (++VRC7_count == 248) {
-                        VRC7_count = VRC7_latch;
-                        X6502_IRQBegin(FCEU_IQEXT);
-                    }
-                }
-            }
-            continue;
-        }
-        if (VRC7_mode & 0x02 && (VRC7_mode & 0x04 || (VRC7_cycles -= 3) <= 0)) {
-			if (~VRC7_mode &0x04) VRC7_cycles += 341;
+void VRC7_cpuCycle(int a) {
+	while (a-- > 0) {
+		if (VRC7ASIC_pirateIRQ) {
+			// vrc7p.cpp: YOKO clone clocks only at PPU scanline cadence.
+			if (VRC7_mode & 0x02) {
+				VRC7_cycles -= 3;
+				if (VRC7_cycles <= 0) {
+					VRC7_cycles += 341;
+					if (++VRC7_count == 248) {
+						VRC7_count = VRC7_latch;
+						X6502_IRQBegin(FCEU_IQEXT);
+					}
+				}
+			}
+			continue;
+		}
+		if (VRC7_mode & 0x02 && (VRC7_mode & 0x04 || (VRC7_cycles -= 3) <= 0)) {
+			if (~VRC7_mode & 0x04) VRC7_cycles += 341;
 			if (!++VRC7_count) {
 				VRC7_count = VRC7_latch;
 				X6502_IRQBegin(FCEU_IQEXT);
@@ -338,91 +399,91 @@ void VRC7_cpuCycle (int a) {
 	}
 }
 
-void VRC7_clear () {
+void VRC7_clear() {
 	VRC7_prg[0] = 0; VRC7_prg[1] = 1; VRC7_prg[2] = 0xFE;
 	VRC7_chr[0] = 0; VRC7_chr[1] = 1; VRC7_chr[2] = 2; VRC7_chr[3] = 3; VRC7_chr[4] = 4; VRC7_chr[5] = 5; VRC7_chr[6] = 6; VRC7_chr[7] = 7;
-    VRC7_misc = VRC7_latch = VRC7_mode = VRC7_count = 0;
-    VRC7_cycles = 341;
-    X6502_IRQEnd(FCEU_IQEXT);
-    VRC7ASIC_ResetSound();
-    if (VRC7_cbSync) VRC7_cbSync();
+	VRC7_misc = VRC7_latch = VRC7_mode = VRC7_count = 0;
+	VRC7_cycles = 341;
+	X6502_IRQEnd(FCEU_IQEXT);
+	VRC7ASIC_ResetSound();
+	if (VRC7_cbSync) VRC7_cbSync();
 }
 
-static void VRC7_setHandlers () {
-	SetReadHandler(0x6000, 0x7FFF,  VRC7_readWRAM);
+static void VRC7_setHandlers() {
+	SetReadHandler(0x6000, 0x7FFF, VRC7_readWRAM);
 	SetWriteHandler(0x6000, 0x7FFF, VRC7_writeWRAM);
 	SetReadHandler(0x8000, 0xFFFF, CartBR);
 	SetWriteHandler(0x8000, 0xFFFF, VRC7_writeReg);
-	MapIRQHook =VRC7_cpuCycle;
+	MapIRQHook = VRC7_cpuCycle;
 }
 
-static void VRC7_configure (void (*sync)(), int A0) {
+static void VRC7_configure(void (*sync)(), int A0) {
 	VRC7_A0 = A0;
 	VRC7_cbSync = sync;
 }
 
-void VRC7_activate (uint8 clear, void (*sync)(), int A0) {
+void VRC7_activate(uint8 clear, void (*sync)(), int A0) {
 	VRC7_configure(sync, A0);
-    VRC7_setHandlers();
-    VRC7ASIC_preserveOnBind = (clear == 0);
-    VRC7ASIC_ActivateSound();
-    VRC7ASIC_preserveOnBind = false;
-    if (clear) VRC7_clear();
-    else if (VRC7_cbSync) VRC7_cbSync();
+	VRC7_setHandlers();
+	VRC7ASIC_preserveOnBind = (clear == 0);
+	VRC7ASIC_ActivateSound();
+	VRC7ASIC_preserveOnBind = false;
+	if (clear) VRC7_clear();
+	else if (VRC7_cbSync) VRC7_cbSync();
 }
 
-void VRC7_addExState () {
-    // Indirect OPLL state must have an allocated backing object when saved.
-    if (!VRC7ASIC_OpLL)
-        VRC7ASIC_OpLL = OPLL_new(3579545, FSettings.SndRate ? FSettings.SndRate : 48000);
-    AddExState(VRC7_stateRegs, ~0, 0, 0);
-    if (VRC7ASIC_OpLL)
-        AddExState((void**)VRC7ASIC_SavePtr, sizeof(*VRC7ASIC_OpLL) | FCEUSTATE_INDIRECT, 0, "7OPL");
-    AddExState(&VRC7ASIC_index, 1, 0, "7IDX");
-    AddExState(&VRC7ASIC_enableFM, 1, 0, "7FME");
-    AddExState(&VRC7ASIC_pirateIRQ, 1, 0, "7PIR");
-    AddExState(&VRC7ASIC_dwave, 4, 0, "7DWA");
-    AddExState(&VRC7ASIC_CurrentVolume, 4, 0, "7VOL");
+void VRC7_addExState() {
+	// Indirect OPLL state must have an allocated backing object when saved.
+	if (!VRC7ASIC_OpLL)
+		VRC7ASIC_OpLL = OPLL_new(3579545, FSettings.SndRate ? FSettings.SndRate : 48000);
+	AddExState(VRC7_stateRegs, ~0, 0, 0);
+	if (VRC7ASIC_OpLL)
+		AddExState((void**)VRC7ASIC_SavePtr, sizeof(*VRC7ASIC_OpLL) | FCEUSTATE_INDIRECT, 0, "7OPL");
+	AddExState(&VRC7ASIC_index, 1, 0, "7IDX");
+	AddExState(&VRC7ASIC_enableFM, 1, 0, "7FME");
+	AddExState(&VRC7ASIC_pirateIRQ, 1, 0, "7PIR");
+	AddExState(&VRC7ASIC_dwave, 4, 0, "7DWA");
+	AddExState(&VRC7ASIC_CurrentVolume, 4, 0, "7VOL");
 }
 
-void VRC7_restore (int version) {
+void VRC7_restore(int version) {
 	VRC7_cbSync();
 }
 
-void VRC7_power () {
-    VRC7_setHandlers();
-    VRC7ASIC_ActivateSound();
-    VRC7_clear();
+void VRC7_power() {
+	VRC7_setHandlers();
+	VRC7ASIC_ActivateSound();
+	VRC7_clear();
 }
 
-void VRC7_init (CartInfo *info, void (*sync)(), int A0) {
+void VRC7_init(CartInfo* info, void (*sync)(), int A0) {
 	VRC7_addExState();
 	VRC7_configure(sync, A0);
 	info->Power = VRC7_power;
 	info->Reset = VRC7_cbSync;
-    GameStateRestore = VRC7_restore;
-    VRC7ASIC_ActivateSound();
+	GameStateRestore = VRC7_restore;
+	VRC7ASIC_ActivateSound();
 }
 
 // Per-game VRC7a (FM) vs VRC7b/non-FM configuration for Mapper 500.7.
 void VRC7_setFMEnabled(uint8 enabled) {
-    VRC7ASIC_enableFM = enabled ? 1 : 0;
-    if (!VRC7ASIC_enableFM) VRC7ASIC_DetachSound();
+	VRC7ASIC_enableFM = enabled ? 1 : 0;
+	if (!VRC7ASIC_enableFM) VRC7ASIC_DetachSound();
 }
 void VRC7_deactivate(void) {
-    if (MapIRQHook == VRC7_cpuCycle) MapIRQHook = NULL;
-    X6502_IRQEnd(FCEU_IQEXT);
-    VRC7ASIC_DetachSound();
+	if (MapIRQHook == VRC7_cpuCycle) MapIRQHook = NULL;
+	X6502_IRQEnd(FCEU_IQEXT);
+	VRC7ASIC_DetachSound();
 }
 // Board Close (not per-game switch); frees private OPLL core after savestates stop.
 void VRC7_close(void) {
-    VRC7_deactivate();
-    VRC7ASIC_Kill();
+	VRC7_deactivate();
+	VRC7ASIC_Kill();
 }
 
 // Optional YOKO pirate VRC7 variant from user-provided vrc7p.cpp.
 // This changes ONLY the IRQ threshold (248 instead of 256); the game must
 // also select A3 routing and FM disabled through the board profile.
 void VRC7_setPirateMode(uint8 enabled) {
-    VRC7ASIC_pirateIRQ = enabled ? 1 : 0;
+	VRC7ASIC_pirateIRQ = enabled ? 1 : 0;
 }

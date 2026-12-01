@@ -459,24 +459,44 @@ case 0x5B: RMW_ABY(LSR;EOR);
 case 0x43: RMW_IX(LSR;EOR);
 case 0x53: RMW_IY(LSR;EOR);
 
-/* AXA - SHA */
-case 0x93: ST_IY(_A&_X&(((A-_Y)>>8)+1));
-case 0x9F: ST_ABY(_A&_X&(((A-_Y)>>8)+1));
-
-/* SYA */
-case 0x9C: /* Can't reuse existing ST_ABI macro here, due to addressing weirdness. */
+/* AXA / SHA - unstable store with page-cross address corruption. */
+case 0x93:
 {
-   unsigned int A; GetABIWR(A,_X); A = ((_Y&((A>>8)+1)) << 8) | (A & 0xff); WrMem(A,A>>8); break;
+   unsigned int A, base; uint8 value; uint8 valueReg=(uint8)(_A&_X);
+   GetSH_IY(A,base,valueReg,value);
+   WrMem(A,value); break;
+}
+case 0x9F:
+{
+   unsigned int A, base; uint8 value; uint8 valueReg=(uint8)(_A&_X);
+   GetSH_ABI(A,base,_Y,valueReg,value);
+   WrMem(A,value); break;
 }
 
-/* SXA */
-case 0x9E: /* Can't reuse existing ST_ABI macro here, due to addressing weirdness. */
+/* SYA / SHY */
+case 0x9C:
 {
-   unsigned int A; GetABIWR(A,_Y); A = ((_X&((A>>8)+1)) << 8) | (A & 0xff); WrMem(A,A>>8); break;
+   unsigned int A, base; uint8 value; uint8 valueReg=_Y;
+   GetSH_ABI(A,base,_X,valueReg,value);
+   WrMem(A,value); break;
 }
 
-/* XAS */
-case 0x9B: _S=_A&_X;ST_ABY(_S& (((A-_Y)>>8)+1) );
+/* SXA / SHX */
+case 0x9E:
+{
+   unsigned int A, base; uint8 value; uint8 valueReg=_X;
+   GetSH_ABI(A,base,_Y,valueReg,value);
+   WrMem(A,value); break;
+}
+
+/* XAS / SHS / TAS */
+case 0x9B:
+{
+   unsigned int A, base; uint8 value; uint8 valueReg=(uint8)(_A&_X);
+   _S=valueReg;
+   GetSH_ABI(A,base,_Y,valueReg,value);
+   WrMem(A,value); break;
+}
 
 /* TOP */
 case 0x0C: LD_AB(;);

@@ -206,7 +206,7 @@ void Mapper500_UNIF4_Init(CartInfo*);
 void Mapper500_UNIF5_Init(CartInfo*);
 void Mapper500_UNIF6_Init(CartInfo*);
 void Mapper500_UNIF7_Init(CartInfo*);
-
+void TL8125A_Init(CartInfo* info);
 
 extern uint8* UNIFchrrama;	// Meh.  So I can stop CHR RAM
 // bank switcherooing with certain boards...

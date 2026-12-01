@@ -2043,6 +2043,9 @@
     <ClCompile Include="..\src\boards\asic_mmc5.cpp">
       <Filter>boards</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\boards\TL8125A.cpp">
+      <Filter>boards</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\drivers\common\args.h">
@@ -2639,6 +2642,9 @@
       <Filter>boards</Filter>
     </ClInclude>
     <ClInclude Include="..\src\boards\asic_mmc5.h">
+      <Filter>boards</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\boards\TL8125A.h">
       <Filter>boards</Filter>
     </ClInclude>
   </ItemGroup>
