@@ -2755,21 +2755,22 @@ int FCEUPPU_Loop(int skip) {
 	}
 	else {
 		X6502_Run(256 + 85);
-
-		// RP2C02: VBlank flag and /NMI output change at scanline 241, dot 1.
-		// The legacy core used a 12-dot artificial delay, which is far outside
-		// the one-dot phase window measured by AccuracyCoin.
-		X6502_Run(1);
 		PPU_status |= 0x80;
+
+		//Not sure if this is correct.  According to Matt Conte and my own tests, it is.
+		//Timing is probably off, though.
+		//NOTE:  Not having this here breaks a Super Donkey Kong game.
 		PPU[3] = PPUSPL = 0;
 
+		//I need to figure out the true nature and length of this delay.
+		X6502_Run(12);
 		if (GameInfo->type == GIT_NSF)
 			DoNSFFrame();
 		else {
 			if (VBlankON)
 				TriggerNMI();
 		}
-		X6502_Run((scanlines_per_frame - 242) * (256 + 85) - 1);
+		X6502_Run((scanlines_per_frame - 242) * (256 + 85) - 12);
 		if (overclock_enabled && vblankscanlines) {
 			if (!DMC_7bit || !skip_7bit_overclocking) {
 				overclocking = 1;

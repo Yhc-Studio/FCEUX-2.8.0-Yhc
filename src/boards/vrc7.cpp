@@ -65,6 +65,16 @@ static int32 VRC7MixBuf[VRC7_MIXBUF_SIZE];
  */
 static int32 VRC7CurrentVolume = -1;
 
+static INLINE void VRC7ApplyAdvancedChannelVolumes(int includeMaster)
+{
+	for (int i = 0; i < 6; ++i) {
+		uint32 volume = (uint32)FSettings.VRC7ChannelVolume[i];
+		if (includeMaster) volume = (uint32)(((uint64)volume * (uint32)FSettings.VRC7Volume) >> 8);
+		OPLL_setChannelVolume(i, volume);
+	}
+}
+
+
 /*
  * VRC7 is used in two different situations:
  *  1) normal Mapper 85 cartridges, such as Lagrange Point;
@@ -107,6 +117,7 @@ static void VRC7FillScaled(int32* dst, int count, int quality)
 			todo = VRC7_MIXBUF_SIZE;
 
 		memset(VRC7MixBuf, 0, sizeof(int32) * todo);
+		VRC7ApplyAdvancedChannelVolumes(0);
 		OPLL_fillbuf(VRC7Sound, VRC7MixBuf, todo, quality);
 
 		for (int i = 0; i < todo; i++)
@@ -141,8 +152,10 @@ void DoVRC7Sound(void) {
 		 * one-frame skip/jump that can be heard in Lagrange Point's short menu
 		 * confirmation SFX when the NSF additive/scaled path is used for carts.
 		 */
-		if (!VRC7NSFMode)
+		if (!VRC7NSFMode) {
+			VRC7ApplyAdvancedChannelVolumes(1);
 			OPLL_fillbuf(VRC7Sound, &Wave[dwave], a, 1);
+		}
 		else
 			VRC7FillScaled(&Wave[dwave], a, 1);
 	}
@@ -152,8 +165,10 @@ void DoVRC7Sound(void) {
 void UpdateOPLNEO(int32* Wave, int Count) {
 	if (VRC7Sound && Count)
 	{
-		if (!VRC7NSFMode)
+		if (!VRC7NSFMode) {
+			VRC7ApplyAdvancedChannelVolumes(1);
 			OPLL_fillbuf(VRC7Sound, Wave, Count, 4);
+		}
 		else
 			VRC7FillScaled(Wave, Count, 4);
 	}
@@ -165,8 +180,10 @@ void UpdateOPL(int Count) {
 	a = z - dwave;
 	if (VRC7Sound && a)
 	{
-		if (!VRC7NSFMode)
+		if (!VRC7NSFMode) {
+			VRC7ApplyAdvancedChannelVolumes(1);
 			OPLL_fillbuf(VRC7Sound, &Wave[dwave], a, 1);
+		}
 		else
 			VRC7FillScaled(&Wave[dwave], a, 1);
 	}

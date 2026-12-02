@@ -119,6 +119,13 @@ typedef struct fceu_settings_struct {
 	int MMC5Volume;
 	int N163Volume;
 	int S5BVolume;
+	// Advanced mixer per-channel gains. 256 = unity, 0 = muted.
+	int VRC6ChannelVolume[3];
+	int VRC7ChannelVolume[6];
+	int FDSChannelVolume;
+	int MMC5ChannelVolume[3];
+	int N163ChannelVolume[8];
+	int S5BChannelVolume[3];
 	bool GameGenie;
 
 	//the currently selected first and last rendered scanlines.

@@ -84,6 +84,23 @@ extern int soundFDSvol;
 extern int soundMMC5vol;
 extern int soundN163vol;
 extern int soundS5Bvol;
+extern int soundAdvAPUMute[5];
+extern int soundAdvVRC6Vol[3];
+extern int soundAdvVRC6Mute[3];
+extern int soundAdvVRC7Vol[6];
+extern int soundAdvVRC7Mute[6];
+extern int soundAdvFDSVol[1];
+extern int soundAdvFDSMute[1];
+extern int soundAdvMMC5Vol[3];
+extern int soundAdvMMC5Mute[3];
+extern int soundAdvN163Vol[8];
+extern int soundAdvN163Mute[8];
+extern int soundAdvS5BVol[3];
+extern int soundAdvS5BMute[3];
+extern int soundAdvPresetValid[4];
+extern int soundAdvPresetVol[4][29];
+extern int soundAdvPresetMute[4][29];
+extern int soundAdvPresetSelected;
 extern int FCEUPPU_MaskEnabled;
 
 extern TASEDITOR_CONFIG taseditorConfig;
@@ -248,6 +265,23 @@ static CFGSTRUCT fceuconfig[] =
 	AC(soundMMC5vol),
 	AC(soundN163vol),
 	AC(soundS5Bvol),
+	AC(soundAdvAPUMute),
+	AC(soundAdvVRC6Vol),
+	AC(soundAdvVRC6Mute),
+	AC(soundAdvVRC7Vol),
+	AC(soundAdvVRC7Mute),
+	AC(soundAdvFDSVol),
+	AC(soundAdvFDSMute),
+	AC(soundAdvMMC5Vol),
+	AC(soundAdvMMC5Mute),
+	AC(soundAdvN163Vol),
+	AC(soundAdvN163Mute),
+	AC(soundAdvS5BVol),
+	AC(soundAdvS5BMute),
+	AC(soundAdvPresetValid),
+	AC(soundAdvPresetVol),
+	AC(soundAdvPresetMute),
+	AC(soundAdvPresetSelected),
 	AC(muteTurbo),
 	AC(swapDuty),
 	AC(linearMixer),

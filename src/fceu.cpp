@@ -657,6 +657,12 @@ bool FCEUI_Initialize() {
 	FSettings.MMC5Volume = 256;       //0-256 scale (256 is max volume)
 	FSettings.N163Volume = 256;       //0-256 scale (256 is max volume)
 	FSettings.S5BVolume = 256;        //0-256 scale (256 is max volume)
+	for (int i = 0; i < 3; ++i) FSettings.VRC6ChannelVolume[i] = 256;
+	for (int i = 0; i < 6; ++i) FSettings.VRC7ChannelVolume[i] = 256;
+	FSettings.FDSChannelVolume = 256;
+	for (int i = 0; i < 3; ++i) FSettings.MMC5ChannelVolume[i] = 256;
+	for (int i = 0; i < 8; ++i) FSettings.N163ChannelVolume[i] = 256;
+	for (int i = 0; i < 3; ++i) FSettings.S5BChannelVolume[i] = 256;
 
 	FCEUPPU_Init();
 

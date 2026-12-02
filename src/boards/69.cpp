@@ -98,9 +98,11 @@ static DECLFW(M69Write1) {
 // SUNSOFT-5/FME-7 Sound
 
 
-static INLINE int32 S5BApplyVolume(int32 v)
+static INLINE int32 S5BApplyVolume(int32 v, int channel)
 {
-	return (int32)(((int64)v * FSettings.S5BVolume) >> 8);
+	v = (int32)(((int64)v * FSettings.S5BVolume) >> 8);
+	if (channel < 0 || channel >= 3) return v;
+	return (int32)(((int64)v * FSettings.S5BChannelVolume[channel]) >> 8);
 }
 
 static void AYSound(int Count);
@@ -154,7 +156,7 @@ static void DoAYSQ(int x) {
 	int V;
 
 	amp += amp >> 1;
-	amp = S5BApplyVolume(amp);
+	amp = S5BApplyVolume(amp, x);
 
 	start = CAYBC[x];
 	end = (SOUNDTS << 16) / soundtsinc;
@@ -179,7 +181,7 @@ static void DoAYSQHQ(int x) {
 	int32 amp = (sreg[0x8 + x] & 15) << 6;
 
 	amp += amp >> 1;
-	amp = S5BApplyVolume(amp);
+	amp = S5BApplyVolume(amp, x);
 
 	if (!(sreg[0x7] & (1 << x))) {
 		for (V = CAYBC[x]; V < SOUNDTS; V++) {

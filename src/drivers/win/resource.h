@@ -943,6 +943,23 @@
 #define IDC_VOLUME_EDIT_N163            1430
 #define IDC_VOLUME_EDIT_S5B             1431
 #define IDC_VIDEOCONFIG_PPUMASK        1432
+#define IDC_SOUND_ADVANCED_MIXER        1440
+#define IDC_ADV_MIXER_RESET             1441
+#define IDC_ADV_MIXER_INFO              1442
+#define IDC_ADV_MIXER_TAB               1443
+#define IDC_ADV_MIXER_RESET_PAGE        1444
+#define IDC_ADV_MIXER_PRESET_GROUP       1445
+#define IDC_ADV_MIXER_PRESET_LABEL       1446
+#define IDC_ADV_MIXER_PRESET_COMBO       1447
+#define IDC_ADV_MIXER_PRESET_LOAD        1448
+#define IDC_ADV_MIXER_PRESET_SAVE        1449
+#define IDC_ADV_MIXER_PRESET_CLEAR       1450
+#define IDC_ADV_MIXER_SOLO_STATUS        1451
+#define IDC_ADV_MIXER_HEADER_CHANNEL     1452
+#define IDC_ADV_MIXER_HEADER_VOLUME      1453
+#define IDC_ADV_MIXER_HEADER_MUTE        1454
+#define IDC_ADV_MIXER_HEADER_SOLO        1455
+#define IDC_ADV_MIXER_CLEAR_SOLO         1456
 #define IDC_GAME_GENIE_ADDR             1501
 #define IDC_EDIT_SYMBOLIC_INIT          1502
 #define BTN_SAVE                        1503
@@ -1262,7 +1279,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        315
 #define _APS_NEXT_COMMAND_VALUE         40016
-#define _APS_NEXT_CONTROL_VALUE         1433
+#define _APS_NEXT_CONTROL_VALUE         1457
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

@@ -739,7 +739,8 @@ static INLINE int32 FDSDoSoundMixed(void) {
 
 static INLINE int32 FDSApplyVolume(int32 v)
 {
-	return (int32)(((int64)v * FSettings.FDSVolume) >> 8);
+	v = (int32)(((int64)v * FSettings.FDSVolume) >> 8);
+	return (int32)(((int64)v * FSettings.FDSChannelVolume) >> 8);
 }
 
 static void RenderSoundNormal(void) {

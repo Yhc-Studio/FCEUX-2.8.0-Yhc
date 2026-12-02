@@ -257,9 +257,11 @@ static void SyncHQ(int32 ts) {
 */
 
 
-static INLINE int32 N163ApplyVolume(int32 v)
+static INLINE int32 N163ApplyVolume(int32 v, int channel)
 {
-	return (int32)(((int64)v * FSettings.N163Volume) >> 8);
+	v = (int32)(((int64)v * FSettings.N163Volume) >> 8);
+	if (channel < 0 || channel >= 8) return v;
+	return (int32)(((int64)v * FSettings.N163ChannelVolume[channel]) >> 8);
 }
 
 static INLINE uint32 FetchDuff(uint32 P, uint32 envelope) {
@@ -289,7 +291,7 @@ static void DoNamcoSoundHQ(void) {
 
 			duff2 = FetchDuff(P, envelope);
 			for (V = CVBC << 1; V < (int)SOUNDTS << 1; V++) {
-				WaveHi[V >> 1] += N163ApplyVolume((int32)duff2);
+				WaveHi[V >> 1] += N163ApplyVolume((int32)duff2, P);
 				if (!vco) {
 					PlayIndex[P] += freq;
 					while ((PlayIndex[P] >> TOINDEX) >= lengo) PlayIndex[P] -= lengo << TOINDEX;
@@ -345,7 +347,7 @@ static void DoNamcoSound(int32* Wave, int Count) {
 					duff &= 0xF;
 					duff2 = (duff * envelope) >> 19;
 				}
-				Wave[V >> 4] += N163ApplyVolume((int32)duff2);
+				Wave[V >> 4] += N163ApplyVolume((int32)duff2, P);
 				vco += 0x8000;
 			}
 			vcount[P] = vco;

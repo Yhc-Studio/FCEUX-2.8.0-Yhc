@@ -7,7 +7,8 @@
 //
 // Generated from the TEXTINCLUDE 2 resource.
 //
-#include "afxres.h"
+#include "afxres.h"
+
 /////////////////////////////////////////////////////////////////////////////
 #undef APSTUDIO_READONLY_SYMBOLS
 
@@ -545,7 +546,32 @@ BEGIN
     CONTROL         "",CTL_VOLUME_TRACKBAR_S5B,"msctls_trackbar32",TBS_AUTOTICKS | TBS_BOTH | WS_TABSTOP,260,200,130,16
     EDITTEXT        IDC_VOLUME_EDIT_S5B,392,204,28,12,ES_AUTOHSCROLL | ES_NUMBER
     PUSHBUTTON      "Restore Expansion Defaults",IDC_SOUND_RESTOREEXPDEFAULTVOL,235,220,94,12
+    PUSHBUTTON      "Advanced Volume...",IDC_SOUND_ADVANCED_MIXER,334,220,82,12
     GROUPBOX        "Advanced:",303,326,9,102,93,WS_GROUP
+END
+
+ADVANCEDMIXER DIALOGEX 20, 20, 500, 300
+STYLE DS_SETFONT | DS_MODALFRAME | DS_3DLOOK | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+CAPTION "Advanced Volume Settings"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    GROUPBOX        "Mixer Preset",IDC_ADV_MIXER_PRESET_GROUP,8,6,484,42
+    LTEXT           "Preset:",IDC_ADV_MIXER_PRESET_LABEL,18,23,36,9
+    COMBOBOX        IDC_ADV_MIXER_PRESET_COMBO,56,20,146,80,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Load",IDC_ADV_MIXER_PRESET_LOAD,208,20,42,14
+    PUSHBUTTON      "Save Current",IDC_ADV_MIXER_PRESET_SAVE,256,20,64,14
+    PUSHBUTTON      "Clear Slot",IDC_ADV_MIXER_PRESET_CLEAR,326,20,54,14
+    LTEXT           "Solo: Off",IDC_ADV_MIXER_SOLO_STATUS,388,23,92,9,SS_RIGHT
+    LTEXT           "Parent gains remain in Sound Configuration. Use Volume/Mute for channel balance; when any Solo is enabled, only Solo channels are heard.",IDC_ADV_MIXER_INFO,8,52,484,18
+    CONTROL         "",IDC_ADV_MIXER_TAB,"SysTabControl32",WS_TABSTOP,8,72,484,194
+    LTEXT           "Channel",IDC_ADV_MIXER_HEADER_CHANNEL,18,92,72,9
+    LTEXT           "Volume",IDC_ADV_MIXER_HEADER_VOLUME,104,92,220,9,SS_CENTER
+    LTEXT           "Mute",IDC_ADV_MIXER_HEADER_MUTE,382,92,42,9,SS_CENTER
+    LTEXT           "Solo",IDC_ADV_MIXER_HEADER_SOLO,430,92,38,9,SS_CENTER
+    PUSHBUTTON      "Restore Current Tab",IDC_ADV_MIXER_RESET_PAGE,8,278,94,14
+    PUSHBUTTON      "Restore All Defaults",IDC_ADV_MIXER_RESET,108,278,94,14
+    PUSHBUTTON      "Clear Solo",IDC_ADV_MIXER_CLEAR_SOLO,208,278,60,14
+    DEFPUSHBUTTON   "Close",BTN_CLOSE,444,278,48,14
 END
 
 SUBORKBDIALOG DIALOGEX 13, 72, 478, 171
@@ -3348,7 +3374,8 @@ IDB_BRANCH_SPRITESHEET  BITMAP                  "res\\branch_spritesheet.bmp"
 //
 // Generated from the TEXTINCLUDE 3 resource.
 //
-
+
+
 /////////////////////////////////////////////////////////////////////////////
 #endif    // not APSTUDIO_INVOKED
 

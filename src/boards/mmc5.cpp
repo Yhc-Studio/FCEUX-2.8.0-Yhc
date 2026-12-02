@@ -738,9 +738,11 @@ static MMC5APU MMC5Sound;
 static int MMC5NSFMode = 0;
 
 
-static INLINE int32 MMC5ApplyVolume(int32 v)
+static INLINE int32 MMC5ApplyVolume(int32 v, int channel)
 {
-	return (int32)(((int64)v * FSettings.MMC5Volume) >> 8);
+	v = (int32)(((int64)v * FSettings.MMC5Volume) >> 8);
+	if (channel < 0 || channel >= 3) return v;
+	return (int32)(((int64)v * FSettings.MMC5ChannelVolume[channel]) >> 8);
 }
 
 
@@ -765,7 +767,7 @@ static void Do5PCM() {
 
 	if (!(MMC5Sound.rawcontrol & 0x40) && MMC5Sound.raw)
 		for (V = start; V < end; V++)
-			Wave[V >> 4] += MMC5ApplyVolume(MMC5Sound.raw << 1);
+			Wave[V >> 4] += MMC5ApplyVolume(MMC5Sound.raw << 1, 2);
 }
 
 static void Do5PCMHQ() {
@@ -779,7 +781,7 @@ static void Do5PCMHQ() {
 #endif
 	if (!(MMC5Sound.rawcontrol & 0x40) && MMC5Sound.raw)
 		for (V = MMC5Sound.BC[2]; V < SOUNDTS; V++)
-			WaveHi[V] += MMC5ApplyVolume(MMC5Sound.raw << 5);
+			WaveHi[V] += MMC5ApplyVolume(MMC5Sound.raw << 5, 2);
 	MMC5Sound.BC[2] = SOUNDTS;
 }
 
@@ -834,7 +836,7 @@ static void Do5SQ(int P) {
 
 	wl = MMC5Sound.wl[P] + 1;
 	//amp = (MMC5Sound.env[P] & 0xF) << 4;
-	amp = MMC5ApplyVolume((MMC5Sound.env[P] & 0xF) * 12);
+	amp = MMC5ApplyVolume((MMC5Sound.env[P] & 0xF) * 12, P);
 	rthresh = tal[(MMC5Sound.env[P] & 0xC0) >> 6];
 
 	if (wl >= 8 && (MMC5Sound.running & (P + 1))) {
@@ -865,7 +867,7 @@ static void Do5SQHQ(int P) {
 
 	wl = MMC5Sound.wl[P] + 1;
 	//amp = ((MMC5Sound.env[P] & 0xF) << 8);
-	amp = MMC5ApplyVolume((MMC5Sound.env[P] & 0xF) * 192);
+	amp = MMC5ApplyVolume((MMC5Sound.env[P] & 0xF) * 192, P);
 	rthresh = tal[(MMC5Sound.env[P] & 0xC0) >> 6];
 
 	if (wl >= 8 && (MMC5Sound.running & (P + 1))) {

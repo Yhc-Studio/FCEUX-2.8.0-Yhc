@@ -801,6 +801,14 @@ INLINE static int32 calc_slot_mod(OPLL_SLOT * slot) {
 	return slot->feedback;
 }
 
+static uint32 OPLL_ChannelVolume[6] = { 256, 256, 256, 256, 256, 256 };
+
+void OPLL_setChannelVolume(uint32 channel, uint32 volume) {
+	if (channel >= 6) return;
+	if (volume > 256) volume = 256;
+	OPLL_ChannelVolume[channel] = volume;
+}
+
 static INLINE int16 calc(OPLL * opll) {
 	int32 inst = 0, out = 0;
 	int32 i;
@@ -813,8 +821,10 @@ static INLINE int16 calc(OPLL * opll) {
 	}
 
 	for (i = 0; i < 6; i++)
-		if (!(opll->mask & OPLL_MASK_CH(i)) && (CAR(opll, i)->eg_mode != FINISH))
-			inst += calc_slot_car(CAR(opll, i), calc_slot_mod(MOD(opll, i)));
+		if (!(opll->mask & OPLL_MASK_CH(i)) && (CAR(opll, i)->eg_mode != FINISH)) {
+			int32 chout = calc_slot_car(CAR(opll, i), calc_slot_mod(MOD(opll, i)));
+			inst += (int32)(((long long)chout * OPLL_ChannelVolume[i]) >> 8);
+		}
 
 	out = inst;
 	return (int16)out;

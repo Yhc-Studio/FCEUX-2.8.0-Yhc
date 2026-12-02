@@ -175,9 +175,11 @@ static void StateRestore(int version) {
 // VRC6 Sound
 
 
-static INLINE int32 VRC6ApplyVolume(int32 v)
+static INLINE int32 VRC6ApplyVolume(int32 v, int channel)
 {
-	return (int32)(((int64)v * FSettings.VRC6Volume) >> 8);
+	v = (int32)(((int64)v * FSettings.VRC6Volume) >> 8);
+	if (channel < 0 || channel >= 3) return v;
+	return (int32)(((int64)v * FSettings.VRC6ChannelVolume[channel]) >> 8);
 }
 
 static void DoSQV1(void);
@@ -186,7 +188,7 @@ static void DoSawV(void);
 
 static INLINE void DoSQV(int x) {
 	int32 V;
-	int32 amp = VRC6ApplyVolume(((((vpsg1[x << 2] & 15) << 8) * 6 / 8) >> 4));
+	int32 amp = VRC6ApplyVolume(((((vpsg1[x << 2] & 15) << 8) * 6 / 8) >> 4), x);
 	int32 start, end;
 
 	start = cvbc[x];
@@ -257,7 +259,7 @@ static void DoSawV(void) {
 				}
 				if (saw1phaseacc <= 0)
 					goto rea;
-				duff = VRC6ApplyVolume((((phaseacc >> 3) & 0x1f) << 4) * 6 / 8);
+				duff = VRC6ApplyVolume((((phaseacc >> 3) & 0x1f) << 4) * 6 / 8, 2);
 			}
 			Wave[V >> 4] += duff;
 		}
@@ -266,7 +268,7 @@ static void DoSawV(void) {
 
 static INLINE void DoSQVHQ(int x) {
 	int32 V;
-	int32 amp = VRC6ApplyVolume(((vpsg1[x << 2] & 15) << 8) * 6 / 8);
+	int32 amp = VRC6ApplyVolume(((vpsg1[x << 2] & 15) << 8) * 6 / 8, x);
 
 	if (vpsg1[(x << 2) | 0x2] & 0x80) {
 		if (vpsg1[x << 2] & 0x80) {
@@ -304,7 +306,7 @@ static void DoSawVHQ(void) {
 
 	if (vpsg2[2] & 0x80) {
 		for (V = cvbc[2]; V < (int)SOUNDTS; V++) {
-			WaveHi[V] += VRC6ApplyVolume((((phaseacc >> 3) & 0x1f) << 8) * 6 / 8);
+			WaveHi[V] += VRC6ApplyVolume((((phaseacc >> 3) & 0x1f) << 8) * 6 / 8, 2);
 			vcount[2]--;
 			if (vcount[2] <= 0) {
 				vcount[2] = (vpsg2[1] + ((vpsg2[2] & 15) << 8) + 1) << 1;

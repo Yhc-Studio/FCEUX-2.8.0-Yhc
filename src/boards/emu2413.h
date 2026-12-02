@@ -128,6 +128,7 @@ void OPLL_forceRefresh(OPLL *);
 /* Channel Mask */
 uint32 OPLL_setMask(OPLL *, uint32 mask);
 uint32 OPLL_toggleMask(OPLL *, uint32 mask);
+void OPLL_setChannelVolume(uint32 channel, uint32 volume);
 
 
 void OPLL_fillbuf(OPLL* opll, int32 *buf, int32 len, int shift);
