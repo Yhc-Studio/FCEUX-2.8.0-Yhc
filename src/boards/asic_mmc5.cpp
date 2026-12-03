@@ -766,8 +766,11 @@ static void Do5PCM() {
 	MMC5Sound.BC[2] = end;
 
 	if (!(MMC5Sound.rawcontrol & 0x40) && MMC5Sound.raw)
-		for (V = start; V < end; V++)
-			Wave[V >> 4] += MMC5ApplyVolume(MMC5Sound.raw << 1, 2);
+		for (V = start; V < end; V++) {
+			const int32 sample = MMC5ApplyVolume(MMC5Sound.raw << 1, 2);
+			Wave[V >> 4] += sample;
+			FCEU_StereoTapLQ(11, V >> 4, sample);
+		}
 }
 
 static void Do5PCMHQ() {
@@ -780,8 +783,11 @@ static void Do5PCMHQ() {
 	}
 #endif
 	if (!(MMC5Sound.rawcontrol & 0x40) && MMC5Sound.raw)
-		for (V = MMC5Sound.BC[2]; V < SOUNDTS; V++)
-			WaveHi[V] += MMC5ApplyVolume(MMC5Sound.raw << 5, 2);
+		for (V = MMC5Sound.BC[2]; V < SOUNDTS; V++) {
+			const int32 sample = MMC5ApplyVolume(MMC5Sound.raw << 5, 2);
+			WaveHi[V] += sample;
+			FCEU_StereoTapHQ(11, V, sample);
+		}
 	MMC5Sound.BC[2] = SOUNDTS;
 }
 
@@ -847,8 +853,10 @@ static void Do5SQ(int P) {
 		vc = MMC5Sound.vcount[P];
 
 		for (V = start; V < end; V++) {
-			if (dc < rthresh)
+			if (dc < rthresh) {
 				Wave[V >> 4] += amp;
+				FCEU_StereoTapLQ(9 + P, V >> 4, amp);
+			}
 			vc -= nesincsize;
 			while (vc <= 0) {
 				vc += wl;
@@ -878,8 +886,10 @@ static void Do5SQHQ(int P) {
 		dc = MMC5Sound.dcount[P];
 		vc = MMC5Sound.vcount[P];
 		for (V = MMC5Sound.BC[P]; V < SOUNDTS; V++) {
-			if (dc < rthresh)
+			if (dc < rthresh) {
 				WaveHi[V] += amp;
+				FCEU_StereoTapHQ(9 + P, V, amp);
+			}
 			vc--;
 			if (vc <= 0) { /* Less than zero when first started. */
 				vc = wl;

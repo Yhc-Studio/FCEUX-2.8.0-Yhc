@@ -4,6 +4,7 @@
 
 #include "common.h"
 #include "fceu.h"
+#include "../../sound.h"
 
 extern PALETTEENTRY* color_palette;
 //extern WAVEFORMATEX wf;
@@ -360,9 +361,10 @@ int FCEUI_AviBegin(const char* fname)
 	//mbg 6/27/08 -- this was originally labeled as hacky..
 	WAVEFORMATEX wf;
 	wf.cbSize = sizeof(WAVEFORMATEX);
-	wf.nAvgBytesPerSec = soundrate * 2;
-	wf.nBlockAlign = 2;
-	wf.nChannels = 1;
+	const int outputChannels = FCEU_GetSoundOutputChannels();
+	wf.nAvgBytesPerSec = soundrate * 2 * outputChannels;
+	wf.nBlockAlign = 2 * outputChannels;
+	wf.nChannels = outputChannels;
 	wf.nSamplesPerSec = soundrate;
 	wf.wBitsPerSample = 16;
 	wf.wFormatTag = WAVE_FORMAT_PCM;

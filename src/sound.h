@@ -31,6 +31,10 @@ typedef struct {
 		   should be fixed. :)
 	*/
 	void (*NeoFill)(int32* Wave, int Count);
+	// Optional Phase 2 stereo callback for high-level expansion cores (VRC7).
+	// It advances the device once while filling the legacy mono buffer plus
+	// left/right pan-delta buffers.
+	void (*NeoFillStereo)(int32* Wave, int32* DeltaL, int32* DeltaR, int Count);
 	void (*HiFill)(void);
 	void (*HiSync)(int32 ts);
 
@@ -58,6 +62,14 @@ extern int32 Wave[2048 + 512];
 extern int32 WaveFinal[2048 + 512];
 extern int32 WaveHi[];
 extern uint32 soundtsinc;
+
+#define FCEU_STEREO_MIXER_CHANNELS 29
+int FCEU_GetSoundOutputChannels(void);
+int FCEU_StereoMixerEnabled(void);
+int FCEU_StereoGetPan(int channel);
+void FCEU_StereoTapHQ(int channel, uint32 index, int32 sample);
+void FCEU_StereoTapLQ(int channel, uint32 index, int32 sample);
+void FCEU_StereoAddDeltaLQ(uint32 index, int32 deltaL, int32 deltaR);
 
 #ifdef WIN32
 extern volatile int datacount, undefinedcount;

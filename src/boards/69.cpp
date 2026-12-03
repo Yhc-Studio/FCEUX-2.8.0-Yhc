@@ -165,8 +165,10 @@ static void DoAYSQ(int x) {
 
 	if (amp && !(sreg[0x7] & (1 << x)))
 		for (V = start; V < end; V++) {
-			if (dcount[x])
+			if (dcount[x]) {
 				Wave[V >> 4] += amp;
+				FCEU_StereoTapLQ(26 + x, V >> 4, amp);
+			}
 			vcount[x] -= nesincsize;
 			while (vcount[x] <= 0) {
 				dcount[x] ^= 1;
@@ -185,8 +187,10 @@ static void DoAYSQHQ(int x) {
 
 	if (!(sreg[0x7] & (1 << x))) {
 		for (V = CAYBC[x]; V < SOUNDTS; V++) {
-			if (dcount[x])
+			if (dcount[x]) {
 				WaveHi[V] += amp;
+				FCEU_StereoTapHQ(26 + x, V, amp);
+			}
 			vcount[x]--;
 			if (vcount[x] <= 0) {
 				dcount[x] ^= 1;

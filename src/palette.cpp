@@ -335,6 +335,24 @@ bool  FCEUI_GetUserPaletteAvail( void )
 	return palette_user_available;
 }
 
+void FCEUI_GetDefaultPaletteRGB(uint8 *out64x3)
+{
+	if(!out64x3)
+		return;
+
+	int which = default_palette_selection;
+	if(which < 0 || which >= 8)
+		which = 0;
+
+	pal *src = default_palette[which];
+	for(int i = 0; i < 64; ++i)
+	{
+		out64x3[i * 3 + 0] = src[i].r;
+		out64x3[i * 3 + 1] = src[i].g;
+		out64x3[i * 3 + 2] = src[i].b;
+	}
+}
+
 void FCEUI_SetUserPalette(uint8 *pal, int nEntries)
 {
 	if(!pal)

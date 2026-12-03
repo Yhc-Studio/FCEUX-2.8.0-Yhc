@@ -809,7 +809,7 @@ void OPLL_setChannelVolume(uint32 channel, uint32 volume) {
 	OPLL_ChannelVolume[channel] = volume;
 }
 
-static INLINE int16 calc(OPLL * opll) {
+static INLINE int16 calc_ex(OPLL * opll, int32 *deltaL, int32 *deltaR, const int32 *pan) {
 	int32 inst = 0, out = 0;
 	int32 i;
 
@@ -820,20 +820,50 @@ static INLINE int16 calc(OPLL * opll) {
 		calc_envelope(&opll->slot[i], opll->lfo_am);
 	}
 
+	if (deltaL) *deltaL = 0;
+	if (deltaR) *deltaR = 0;
 	for (i = 0; i < 6; i++)
 		if (!(opll->mask & OPLL_MASK_CH(i)) && (CAR(opll, i)->eg_mode != FINISH)) {
 			int32 chout = calc_slot_car(CAR(opll, i), calc_slot_mod(MOD(opll, i)));
-			inst += (int32)(((long long)chout * OPLL_ChannelVolume[i]) >> 8);
+			int32 scaled = (int32)(((long long)chout * OPLL_ChannelVolume[i]) >> 8);
+			inst += scaled;
+			if (pan && (deltaL || deltaR)) {
+				int32 p = pan[i];
+				if (p < 0) p = 0; else if (p > 256) p = 256;
+				int32 gainL = (p <= 128) ? 256 : (256 - p) * 2;
+				int32 gainR = (p >= 128) ? 256 : p * 2;
+				if (deltaL && gainL != 256) *deltaL += (int32)(((long long)scaled * (gainL - 256)) >> 8);
+				if (deltaR && gainR != 256) *deltaR += (int32)(((long long)scaled * (gainR - 256)) >> 8);
+			}
 		}
 
 	out = inst;
 	return (int16)out;
 }
 
+static INLINE int16 calc(OPLL * opll) {
+	return calc_ex(opll, NULL, NULL, NULL);
+}
+
 void OPLL_fillbuf(OPLL* opll, int32 *buf, int32 len, int shift) {
 	while (len > 0) {
 		*buf += (calc(opll) + 32768) << shift;
 		buf++;
+		len--;
+	}
+}
+
+
+void OPLL_fillbufStereo(OPLL* opll, int32 *buf, int32 *deltaL, int32 *deltaR, int32 len, int shift, const int32 *pan) {
+	while (len > 0) {
+		int32 dl = 0, dr = 0;
+		int16 mono = calc_ex(opll, &dl, &dr, pan);
+		*buf += (mono + 32768) << shift;
+		if (deltaL) *deltaL += dl << shift;
+		if (deltaR) *deltaR += dr << shift;
+		buf++;
+		if (deltaL) deltaL++;
+		if (deltaR) deltaR++;
 		len--;
 	}
 }

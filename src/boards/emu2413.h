@@ -132,6 +132,7 @@ void OPLL_setChannelVolume(uint32 channel, uint32 volume);
 
 
 void OPLL_fillbuf(OPLL* opll, int32 *buf, int32 len, int shift);
+void OPLL_fillbufStereo(OPLL* opll, int32 *buf, int32 *deltaL, int32 *deltaR, int32 len, int shift, const int32 *pan);
 
 #ifdef __cplusplus
 }

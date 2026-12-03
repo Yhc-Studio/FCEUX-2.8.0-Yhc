@@ -291,7 +291,9 @@ static void DoNamcoSoundHQ(void) {
 
 			duff2 = FetchDuff(P, envelope);
 			for (V = CVBC << 1; V < (int)SOUNDTS << 1; V++) {
-				WaveHi[V >> 1] += N163ApplyVolume((int32)duff2, P);
+				const int32 sample = N163ApplyVolume((int32)duff2, P);
+				WaveHi[V >> 1] += sample;
+				FCEU_StereoTapHQ(18 + P, V >> 1, sample);
 				if (!vco) {
 					PlayIndex[P] += freq;
 					while ((PlayIndex[P] >> TOINDEX) >= lengo) PlayIndex[P] -= lengo << TOINDEX;
@@ -347,7 +349,9 @@ static void DoNamcoSound(int32* Wave, int Count) {
 					duff &= 0xF;
 					duff2 = (duff * envelope) >> 19;
 				}
-				Wave[V >> 4] += N163ApplyVolume((int32)duff2, P);
+				const int32 sample = N163ApplyVolume((int32)duff2, P);
+				Wave[V >> 4] += sample;
+				FCEU_StereoTapLQ(18 + P, V >> 4, sample);
 				vco += 0x8000;
 			}
 			vcount[P] = vco;

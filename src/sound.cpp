@@ -40,7 +40,16 @@ int32 Wave[2048 + 512];
 int32 WaveHi[40000];
 int32 WaveFinal[2048 + 512];
 
-EXPSOUND GameExpSound = { 0,0,0 };
+// Phase 2 stereo/pan keeps the legacy mono engine intact and stores only
+// per-side deltas here. With every Pan at center these buffers stay zero, so
+// Stereo/Pan output is bit-for-bit based on the existing mono mix.
+static int32 StereoDeltaWave[2][2048 + 512];
+static int32 StereoDeltaWaveHi[2][40000];
+static int32 StereoDeltaFinal[2][2048 + 512];
+static int32 WaveFinalStereo[(2048 + 512) * 2];
+static int StereoMixerLastState = 0;
+
+EXPSOUND GameExpSound = { 0 };
 
 #define FCEU_NSF_MAX_EXP_SOUNDS 8
 
@@ -64,6 +73,18 @@ static void FCEU_NSFExpSoundMux_NeoFill(int32* Wave, int Count)
 	for (i = 0; i < NSFExpSoundCount; i++)
 	{
 		if (NSFExpSoundSlots[i].NeoFill)
+			NSFExpSoundSlots[i].NeoFill(Wave, Count);
+	}
+}
+
+static void FCEU_NSFExpSoundMux_NeoFillStereo(int32* Wave, int32* DeltaL, int32* DeltaR, int Count)
+{
+	int i;
+	for (i = 0; i < NSFExpSoundCount; i++)
+	{
+		if (NSFExpSoundSlots[i].NeoFillStereo)
+			NSFExpSoundSlots[i].NeoFillStereo(Wave, DeltaL, DeltaR, Count);
+		else if (NSFExpSoundSlots[i].NeoFill)
 			NSFExpSoundSlots[i].NeoFill(Wave, Count);
 	}
 }
@@ -121,7 +142,7 @@ void FCEU_NSFAddExpSound(const EXPSOUND* sound)
 	if (!sound)
 		return;
 
-	if (!sound->Fill && !sound->NeoFill && !sound->HiFill && !sound->HiSync && !sound->RChange && !sound->Kill)
+	if (!sound->Fill && !sound->NeoFill && !sound->NeoFillStereo && !sound->HiFill && !sound->HiSync && !sound->RChange && !sound->Kill)
 		return;
 
 	if (NSFExpSoundCount >= FCEU_NSF_MAX_EXP_SOUNDS)
@@ -156,6 +177,7 @@ void FCEU_NSFCommitExpSoundMux(void)
 	memset(&mux, 0, sizeof(mux));
 	mux.Fill = FCEU_NSFExpSoundMux_Fill;
 	mux.NeoFill = FCEU_NSFExpSoundMux_NeoFill;
+	mux.NeoFillStereo = FCEU_NSFExpSoundMux_NeoFillStereo;
 	mux.HiFill = FCEU_NSFExpSoundMux_HiFill;
 	mux.HiSync = FCEU_NSFExpSoundMux_HiSync;
 	mux.RChange = FCEU_NSFExpSoundMux_RChange;
@@ -174,6 +196,61 @@ void FCEU_NSFRefreshExpSoundMux(void)
 {
 	if (NSFExpSoundMuxEnabled)
 		FCEU_NSFCommitExpSoundMux();
+}
+
+int FCEU_GetSoundOutputChannels(void)
+{
+	return FSettings.StereoMixer ? 2 : 1;
+}
+
+int FCEU_StereoMixerEnabled(void)
+{
+	return FSettings.StereoMixer ? 1 : 0;
+}
+
+int FCEU_StereoGetPan(int channel)
+{
+	if (channel < 0 || channel >= FCEU_STEREO_MIXER_CHANNELS) return 128;
+	int pan = FSettings.StereoPan[channel];
+	if (pan < 0) pan = 0;
+	if (pan > 256) pan = 256;
+	return pan;
+}
+
+static INLINE void FCEU_StereoPanDeltaGains(int channel, int* deltaL, int* deltaR)
+{
+	const int pan = FCEU_StereoGetPan(channel);
+	// Safe balance-style pan: the near side stays at unity while the far side
+	// is attenuated. This avoids clipping and preserves exact center output.
+	const int gainL = (pan <= 128) ? 256 : (256 - pan) * 2;
+	const int gainR = (pan >= 128) ? 256 : pan * 2;
+	*deltaL = gainL - 256;
+	*deltaR = gainR - 256;
+}
+
+void FCEU_StereoTapHQ(int channel, uint32 index, int32 sample)
+{
+	if (!FSettings.StereoMixer || channel < 0 || channel >= FCEU_STEREO_MIXER_CHANNELS || index >= 40000) return;
+	int dl, dr;
+	FCEU_StereoPanDeltaGains(channel, &dl, &dr);
+	if (dl) StereoDeltaWaveHi[0][index] += (int32)(((int64)sample * dl) >> 8);
+	if (dr) StereoDeltaWaveHi[1][index] += (int32)(((int64)sample * dr) >> 8);
+}
+
+void FCEU_StereoTapLQ(int channel, uint32 index, int32 sample)
+{
+	if (!FSettings.StereoMixer || channel < 0 || channel >= FCEU_STEREO_MIXER_CHANNELS || index >= (2048 + 512)) return;
+	int dl, dr;
+	FCEU_StereoPanDeltaGains(channel, &dl, &dr);
+	if (dl) StereoDeltaWave[0][index] += (int32)(((int64)sample * dl) >> 8);
+	if (dr) StereoDeltaWave[1][index] += (int32)(((int64)sample * dr) >> 8);
+}
+
+void FCEU_StereoAddDeltaLQ(uint32 index, int32 deltaL, int32 deltaR)
+{
+	if (!FSettings.StereoMixer || index >= (2048 + 512)) return;
+	StereoDeltaWave[0][index] += deltaL;
+	StereoDeltaWave[1][index] += deltaR;
 }
 
 
@@ -738,7 +815,12 @@ void RDoPCM(void)
 	uint32 V; //mbg merge 7/17/06 made uint32
 
 	for (V = ChannelBC[4]; V < SOUNDTS; V++)
-		WaveHi[V] += (((RawDALatch << 16) / 256) * FSettings.PCMVolume) & (~0xFFFF); // TODO get rid of floating calculations to binary. set log volume scaling.
+	{
+		const int32 packed = (((RawDALatch << 16) / 256) * FSettings.PCMVolume) & (~0xFFFF);
+		WaveHi[V] += packed; // TODO get rid of floating calculations to binary. set log volume scaling.
+		const uint32 idx = ((uint32)packed >> 16) & 0xFF;
+		FCEU_StereoTapHQ(4, V, (int32)wlookup2[idx]);
+	}
 	ChannelBC[4] = SOUNDTS;
 }
 
@@ -752,6 +834,8 @@ static INLINE void RDoSQ(int x)		//Int x decides if this is Square Wave 1 or 2
 	int32 currdc;
 	int32 cf;
 	int32 rc;
+	int32 stereoAmp = 0;
+	uint32 stereoIndex = 0;
 
 	if (curfreq[x] < 8 || curfreq[x]>0x7ff)
 		goto endit;
@@ -770,6 +854,7 @@ static INLINE void RDoSQ(int x)		//Int x decides if this is Square Wave 1 or 2
 	ampx = x ? FSettings.Square2Volume : FSettings.Square1Volume; // TODO OPTIMIZE ME!
 	if (ampx != 256) amp = (amp * ampx) / 256; // CaH4e3: fixed - setting up maximum volume for square2 caused complete mute square2 channel
 
+	stereoAmp = amp;
 	amp <<= 24;
 
 	rthresh = RectDuties[(PSG[(x << 2)] & 0xC0) >> 6];
@@ -781,10 +866,16 @@ static INLINE void RDoSQ(int x)		//Int x decides if this is Square Wave 1 or 2
 	cf = (curfreq[x] + 1) * 2;
 	rc = wlcount[x];
 
+	stereoIndex = ChannelBC[x];
 	while (V > 0)
 	{
 		if (currdc < rthresh)
+		{
 			*D += amp;
+			const int32 tap = linearMixer ? (stereoAmp * (int32)wlinear1) / 15 : (int32)wlookup1[stereoAmp];
+			FCEU_StereoTapHQ(x, stereoIndex, tap);
+		}
+		stereoIndex++;
 		rc--;
 		if (!rc)
 		{
@@ -880,7 +971,12 @@ static void RDoSQLQ(void)
 	if (!inie[0] && !inie[1])
 	{
 		for (V = start; V < end; V++)
+		{
 			Wave[V >> 4] += !linearMixer ? totalout[0] : totalout[1] + totalout[2];
+			const int idx = V >> 4;
+			FCEU_StereoTapLQ(0, idx, !linearMixer ? (int32)wlookup1[ttable[0][RectDutyCount[0]]] : totalout[1]);
+			FCEU_StereoTapLQ(1, idx, !linearMixer ? (int32)wlookup1[ttable[1][RectDutyCount[1]]] : totalout[2]);
+		}
 	}
 	else
 		for (V = start; V < end; V++)
@@ -894,6 +990,9 @@ static void RDoSQLQ(void)
 			//tmpamp = wlookup1[ ttable[0][RectDutyCount[0]] + ttable[1][RectDutyCount[1]] ];
 
 			Wave[V >> 4] += !linearMixer ? totalout[0] : totalout[1] + totalout[2]; //tmpamp
+			const int idx = V >> 4;
+			FCEU_StereoTapLQ(0, idx, !linearMixer ? (int32)wlookup1[ttable[0][RectDutyCount[0]]] : totalout[1]);
+			FCEU_StereoTapLQ(1, idx, !linearMixer ? (int32)wlookup1[ttable[1][RectDutyCount[1]]] : totalout[2]);
 
 			sqacc[0] -= inie[0];
 			sqacc[1] -= inie[1];
@@ -955,13 +1054,18 @@ static void RDoTriangle(void)
 	 }*/
 		int32 cout = (tcout / 256 * FSettings.TriangleVolume) & (~0xFFFF);
 		for (V = ChannelBC[2]; V < SOUNDTS; V++)
+		{
 			WaveHi[V] += cout;
+			FCEU_StereoTapHQ(2, V, (int32)wlookup2[((uint32)cout >> 16) & 0xFF]);
+		}
 	}
 	else
 		for (V = ChannelBC[2]; V < SOUNDTS; V++)
 		{
 			//Modify volume based on channel volume modifiers
-			WaveHi[V] += (tcout / 256 * FSettings.TriangleVolume) & (~0xFFFF);  // TODO OPTIMIZE ME!
+			const int32 cout = (tcout / 256 * FSettings.TriangleVolume) & (~0xFFFF);
+			WaveHi[V] += cout;  // TODO OPTIMIZE ME!
+			FCEU_StereoTapHQ(2, V, (int32)wlookup2[((uint32)cout >> 16) & 0xFF]);
 			wlcount[2]--;
 			if (!wlcount[2])
 			{
@@ -1035,6 +1139,9 @@ static void RDoTriangleNoisePCMLQ(void)
 		for (V = start; V < end; V++)
 		{
 			Wave[V >> 4] += totalout;
+			FCEU_StereoTapLQ(2, V >> 4, (int32)wlookup2[tcout]);
+			FCEU_StereoTapLQ(3, V >> 4, (int32)wlookup2[noiseout]);
+			FCEU_StereoTapLQ(4, V >> 4, (int32)wlookup2[RawDALatch]);
 
 			triacc -= inie[0];
 			noiseacc -= inie[1];
@@ -1073,6 +1180,9 @@ static void RDoTriangleNoisePCMLQ(void)
 		for (V = start; V < end; V++)
 		{
 			Wave[V >> 4] += totalout;
+			FCEU_StereoTapLQ(2, V >> 4, (int32)wlookup2[tcout]);
+			FCEU_StereoTapLQ(3, V >> 4, (int32)wlookup2[noiseout]);
+			FCEU_StereoTapLQ(4, V >> 4, (int32)wlookup2[RawDALatch]);
 
 			triacc -= inie[0];
 
@@ -1094,6 +1204,9 @@ static void RDoTriangleNoisePCMLQ(void)
 		for (V = start; V < end; V++)
 		{
 			Wave[V >> 4] += totalout;
+			FCEU_StereoTapLQ(2, V >> 4, (int32)wlookup2[tcout]);
+			FCEU_StereoTapLQ(3, V >> 4, (int32)wlookup2[noiseout]);
+			FCEU_StereoTapLQ(4, V >> 4, (int32)wlookup2[RawDALatch]);
 			noiseacc -= inie[1];
 			if (noiseacc <= 0)
 			{
@@ -1115,7 +1228,12 @@ static void RDoTriangleNoisePCMLQ(void)
 	else
 	{
 		for (V = start; V < end; V++)
+		{
 			Wave[V >> 4] += totalout;
+			FCEU_StereoTapLQ(2, V >> 4, (int32)wlookup2[tcout]);
+			FCEU_StereoTapLQ(3, V >> 4, (int32)wlookup2[noiseout]);
+			FCEU_StereoTapLQ(4, V >> 4, (int32)wlookup2[RawDALatch]);
+		}
 	}
 }
 
@@ -1150,6 +1268,7 @@ static void RDoNoise(void)
 		for (V = ChannelBC[3]; V < SOUNDTS; V++)
 		{
 			WaveHi[V] += outo;
+			FCEU_StereoTapHQ(3, V, (int32)wlookup2[((uint32)outo >> 16) & 0xFF]);
 			wlcount[3]--;
 			if (!wlcount[3])
 			{
@@ -1168,6 +1287,7 @@ static void RDoNoise(void)
 		for (V = ChannelBC[3]; V < SOUNDTS; V++)
 		{
 			WaveHi[V] += outo;
+			FCEU_StereoTapHQ(3, V, (int32)wlookup2[((uint32)outo >> 16) & 0xFF]);
 			wlcount[3]--;
 			if (!wlcount[3])
 			{
@@ -1214,6 +1334,17 @@ int FlushEmulateSound(void)
 	int x;
 	int32 end, left;
 
+	const int stereoNow = FSettings.StereoMixer ? 1 : 0;
+	if (StereoMixerLastState != stereoNow)
+	{
+		memset(StereoDeltaWave, 0, sizeof(StereoDeltaWave));
+		memset(StereoDeltaWaveHi, 0, sizeof(StereoDeltaWaveHi));
+		memset(StereoDeltaFinal, 0, sizeof(StereoDeltaFinal));
+		memset(WaveFinalStereo, 0, sizeof(WaveFinalStereo));
+		ResetStereoFilterState();
+		StereoMixerLastState = stereoNow;
+	}
+
 	if (!soundtimestamp) return(0);
 
 	if (!FSettings.SndRate)
@@ -1244,10 +1375,22 @@ int FlushEmulateSound(void)
 			*tmpo = (b & 65535) + wlookup2[(b >> 16) & 255] + (!linearMixer ? wlookup1[b >> 24] : (b >> 24) * wlinear1 / 15);
 			tmpo++;
 		}
-		end = NeoFilterSound(WaveHi, WaveFinal, SOUNDTS, &left);
+		if (FSettings.StereoMixer)
+			end = NeoFilterSoundStereo(WaveHi, StereoDeltaWaveHi[0], StereoDeltaWaveHi[1],
+				WaveFinal, StereoDeltaFinal[0], StereoDeltaFinal[1], SOUNDTS, &left);
+		else
+			end = NeoFilterSound(WaveHi, WaveFinal, SOUNDTS, &left);
 
 		memmove(WaveHi, WaveHi + SOUNDTS - left, left * sizeof(uint32));
 		memset(WaveHi + left, 0, sizeof(WaveHi) - left * sizeof(uint32));
+		if (FSettings.StereoMixer)
+		{
+			for (int side = 0; side < 2; ++side)
+			{
+				memmove(StereoDeltaWaveHi[side], StereoDeltaWaveHi[side] + SOUNDTS - left, left * sizeof(int32));
+				memset(StereoDeltaWaveHi[side] + left, 0, sizeof(StereoDeltaWaveHi[side]) - left * sizeof(int32));
+			}
+		}
 
 		if (NSFExpSoundMuxEnabled)
 			FCEU_NSFExpSoundMux_HiSync(left);
@@ -1265,12 +1408,29 @@ int FlushEmulateSound(void)
 			GameExpSound.Fill(end & 0xF);
 
 		SexyFilter(Wave, WaveFinal, end >> 4);
+		if (FSettings.StereoMixer)
+		{
+			SexyFilterStereoDelta(StereoDeltaWave[0], StereoDeltaFinal[0], end >> 4, 0);
+			SexyFilterStereoDelta(StereoDeltaWave[1], StereoDeltaFinal[1], end >> 4, 1);
+		}
 
 		//if(FSettings.lowpass)
 		// SexyFilter2(WaveFinal,end>>4);
 		if (end & 0xF)
+		{
 			Wave[0] = Wave[(end >> 4)];
+			if (FSettings.StereoMixer)
+			{
+				StereoDeltaWave[0][0] = StereoDeltaWave[0][end >> 4];
+				StereoDeltaWave[1][0] = StereoDeltaWave[1][end >> 4];
+			}
+		}
 		Wave[end >> 4] = 0;
+		if (FSettings.StereoMixer)
+		{
+			StereoDeltaWave[0][end >> 4] = 0;
+			StereoDeltaWave[1][end >> 4] = 0;
+		}
 	}
 nosoundo:
 
@@ -1287,14 +1447,27 @@ nosoundo:
 	}
 	inbuf = end;
 
-	FCEU_WriteWaveData(WaveFinal, end); /* This function will just return
-					  if sound recording is off. */
+	if (FSettings.StereoMixer)
+	{
+		for (x = 0; x < end; ++x)
+		{
+			int32 l = WaveFinal[x] + StereoDeltaFinal[0][x];
+			int32 r = WaveFinal[x] + StereoDeltaFinal[1][x];
+			if (l > 32767) l = 32767; else if (l < -32768) l = -32768;
+			if (r > 32767) r = 32767; else if (r < -32768) r = -32768;
+			WaveFinalStereo[x * 2] = l;
+			WaveFinalStereo[x * 2 + 1] = r;
+		}
+		FCEU_WriteWaveData(WaveFinalStereo, end);
+	}
+	else
+		FCEU_WriteWaveData(WaveFinal, end); /* This function will just return if recording is off. */
 	return(end);
 }
 
 int GetSoundBuffer(int32** W)
 {
-	*W = WaveFinal;
+	*W = FSettings.StereoMixer ? WaveFinalStereo : WaveFinal;
 	return(inbuf);
 }
 
@@ -1387,6 +1560,11 @@ void FCEUSND_Power(void)
 
 	memset(Wave, 0, sizeof(Wave));
 	memset(WaveHi, 0, sizeof(WaveHi));
+	memset(StereoDeltaWave, 0, sizeof(StereoDeltaWave));
+	memset(StereoDeltaWaveHi, 0, sizeof(StereoDeltaWaveHi));
+	memset(StereoDeltaFinal, 0, sizeof(StereoDeltaFinal));
+	memset(WaveFinalStereo, 0, sizeof(WaveFinalStereo));
+	StereoMixerLastState = FSettings.StereoMixer ? 1 : 0;
 	memset(&EnvUnits, 0, sizeof(EnvUnits));
 
 	for (x = 0; x < 5; x++)

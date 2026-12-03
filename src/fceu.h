@@ -119,6 +119,9 @@ typedef struct fceu_settings_struct {
 	int MMC5Volume;
 	int N163Volume;
 	int S5BVolume;
+	// Phase 2 stereo/pan mixer. 0 keeps the legacy FCEUX mono output path.
+	int StereoMixer;
+	int StereoPan[29]; // 0 = left, 128 = center, 256 = right
 	// Advanced mixer per-channel gains. 256 = unity, 0 = muted.
 	int VRC6ChannelVolume[3];
 	int VRC7ChannelVolume[6];

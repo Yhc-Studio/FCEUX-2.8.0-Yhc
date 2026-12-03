@@ -758,7 +758,9 @@ static void RenderSoundNormal(void) {
 			uint32 t = FDSDoSoundNormal();
 			t += t >> 1;
 			t >>= 4;
-			Wave[x >> 4] += FDSApplyVolume((int32)t);
+			const int32 sample = FDSApplyVolume((int32)t);
+			Wave[x >> 4] += sample;
+			FCEU_StereoTapLQ(8, x >> 4, sample);
 		}
 }
 
@@ -777,7 +779,9 @@ static void RenderSoundMixed(void) {
 			uint32 t = FDSDoSoundMixed();
 			t += t >> 1;
 			t >>= 4;
-			Wave[x >> 4] += FDSApplyVolume((int32)t);
+			const int32 sample = FDSApplyVolume((int32)t);
+			Wave[x >> 4] += sample;
+			FCEU_StereoTapLQ(8, x >> 4, sample);
 		}
 }
 
@@ -795,7 +799,9 @@ static void RenderSoundHQNormal(void) {
 		for (x = FBCNormal; x < SOUNDTS; x++) {
 			uint32 t = FDSDoSoundNormal();
 			t += t >> 1;
-			WaveHi[x] += FDSApplyVolume((int32)t);
+			const int32 sample = FDSApplyVolume((int32)t);
+			WaveHi[x] += sample;
+			FCEU_StereoTapHQ(8, x, sample);
 		}
 	FBCNormal = SOUNDTS;
 }
@@ -807,7 +813,9 @@ static void RenderSoundHQMixed(void) {
 		for (x = FBCMixed; x < SOUNDTS; x++) {
 			uint32 t = FDSDoSoundMixed();
 			t += t >> 1;
-			WaveHi[x] += FDSApplyVolume((int32)t);
+			const int32 sample = FDSApplyVolume((int32)t);
+			WaveHi[x] += sample;
+			FCEU_StereoTapHQ(8, x, sample);
 		}
 	FBCMixed = SOUNDTS;
 }

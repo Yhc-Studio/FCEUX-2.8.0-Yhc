@@ -106,6 +106,11 @@ public:
 			&buffer2, &buffer2_length,0
 			);
 
+		// DirectSound Lock/Unlock lengths are expressed in BYTES.
+		// Keep the original byte counts for Unlock(), and convert only the
+		// counts passed to OAKRA_Module::generate() into audio frames.
+		const DWORD buffer1_bytes = buffer1_length;
+		const DWORD buffer2_bytes = buffer2_length;
 		buffer1_length >>= formatShift;
 		buffer2_length >>= formatShift;
 		int done = 0;
@@ -127,8 +132,8 @@ public:
 		}
 
 		ds_buf->Unlock(
-			buffer1, buffer1_length,
-			buffer2, buffer2_length);
+			buffer1, buffer1_bytes,
+			buffer2, buffer2_bytes);
 
 		cPlay = play;
 	}

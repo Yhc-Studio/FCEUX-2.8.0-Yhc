@@ -102,15 +102,19 @@ static INLINE void VRC6ASIC_DoSQV(int x) {
 
 	if (VRC6ASIC_PSG1[(x << 2) | 0x2] & 0x80) {
 		if (VRC6ASIC_PSG1[x << 2] & 0x80) {
-			for (V = start; V < end; V++)
+			for (V = start; V < end; V++) {
 				Wave[V >> 4] += amp;
+				FCEU_StereoTapLQ(5 + x, V >> 4, amp);
+			}
 		}
 		else {
 			int32 thresh = (VRC6ASIC_PSG1[x << 2] >> 4) & 7;
 			int32 freq = ((VRC6ASIC_PSG1[(x << 2) | 0x1] | ((VRC6ASIC_PSG1[(x << 2) | 0x2] & 15) << 8)) + 1) << 17;
 			for (V = start; V < end; V++) {
-				if (VRC6ASIC_dcount[x] > thresh)
+				if (VRC6ASIC_dcount[x] > thresh) {
 					Wave[V >> 4] += amp;
+					FCEU_StereoTapLQ(5 + x, V >> 4, amp);
+				}
 				VRC6ASIC_vcount[x] -= nesincsize;
 				while (VRC6ASIC_vcount[x] <= 0) {
 					VRC6ASIC_vcount[x] += freq;
@@ -166,6 +170,7 @@ static void VRC6ASIC_DoSawV(void) {
 				VRC6ASIC_sawLowSample = VRC6ASIC_ApplyVolume((((VRC6ASIC_sawLowPhase >> 3) & 0x1f) << 4) * 6 / 8, 2);
 			}
 			Wave[V >> 4] += VRC6ASIC_sawLowSample;
+			FCEU_StereoTapLQ(7, V >> 4, (int32)VRC6ASIC_sawLowSample);
 		}
 	}
 }
@@ -176,14 +181,18 @@ static INLINE void VRC6ASIC_DoSQVHQ(int x) {
 
 	if (VRC6ASIC_PSG1[(x << 2) | 0x2] & 0x80) {
 		if (VRC6ASIC_PSG1[x << 2] & 0x80) {
-			for (V = VRC6ASIC_BC[x]; V < (int)SOUNDTS; V++)
+			for (V = VRC6ASIC_BC[x]; V < (int)SOUNDTS; V++) {
 				WaveHi[V] += amp;
+				FCEU_StereoTapHQ(5 + x, V, amp);
+			}
 		}
 		else {
 			int32 thresh = (VRC6ASIC_PSG1[x << 2] >> 4) & 7;
 			for (V = VRC6ASIC_BC[x]; V < (int)SOUNDTS; V++) {
-				if (VRC6ASIC_dcount[x] > thresh)
+				if (VRC6ASIC_dcount[x] > thresh) {
 					WaveHi[V] += amp;
+					FCEU_StereoTapHQ(5 + x, V, amp);
+				}
 				VRC6ASIC_vcount[x]--;
 				if (VRC6ASIC_vcount[x] <= 0) {
 					VRC6ASIC_vcount[x] = (VRC6ASIC_PSG1[(x << 2) | 0x1] | ((VRC6ASIC_PSG1[(x << 2) | 0x2] & 15) << 8)) + 1;
@@ -210,7 +219,9 @@ static void VRC6ASIC_DoSawVHQ(void) {
 
 	if (VRC6ASIC_PSG2[2] & 0x80) {
 		for (V = VRC6ASIC_BC[2]; V < (int)SOUNDTS; V++) {
-			WaveHi[V] += VRC6ASIC_ApplyVolume((((VRC6ASIC_sawHighPhase >> 3) & 0x1f) << 8) * 6 / 8, 2);
+			const int32 sample = VRC6ASIC_ApplyVolume((((VRC6ASIC_sawHighPhase >> 3) & 0x1f) << 8) * 6 / 8, 2);
+			WaveHi[V] += sample;
+			FCEU_StereoTapHQ(7, V, sample);
 			VRC6ASIC_vcount[2]--;
 			if (VRC6ASIC_vcount[2] <= 0) {
 				VRC6ASIC_vcount[2] = (VRC6ASIC_PSG2[1] + ((VRC6ASIC_PSG2[2] & 15) << 8) + 1) << 1;

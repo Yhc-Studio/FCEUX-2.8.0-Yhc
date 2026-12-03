@@ -17,41 +17,24 @@ static long wsize;
 */
 void FCEU_WriteWaveData(int32 *Buffer, int Count)
 {
-	//mbg merge 7/17/06 changed to alloca
- //int16 temp[Count];  /* Yay.  Is this the first use of this "feature" of C in FCE Ultra? */
- int16 *temp = (int16*)alloca(Count*2);
-
- int16 *dest;
- int x;
-
+ const int channels = FCEU_GetSoundOutputChannels();
+ const int scalarCount = Count * channels;
+ int16 *temp = (int16*)alloca(scalarCount * sizeof(int16));
 #ifndef __WIN_DRIVER__
  if(!soundlog) return;
 #else
  if(!soundlog && !FCEUI_AviIsRecording()) return;
 #endif
-
- dest=temp;
- x=Count;
-
- //mbg 7/28/06 - we appear to be guaranteeing little endian
- while(x--)
+ for(int x=0; x<scalarCount; ++x)
  {
-  int16 tmp=*Buffer;
-
-  *(uint8 *)dest=(((uint16)tmp)&255);
-  *(((uint8 *)dest)+1)=(((uint16)tmp)>>8);
-  dest++;
-  Buffer++;
+  int16 tmp=(int16)Buffer[x];
+  ((uint8*)&temp[x])[0]=((uint16)tmp)&255;
+  ((uint8*)&temp[x])[1]=((uint16)tmp)>>8;
  }
- if(soundlog)
-	 wsize+=fwrite(temp,1,Count*sizeof(int16),soundlog);
-
-	#ifdef __WIN_DRIVER__
-	if(FCEUI_AviIsRecording())
-	{
-		FCEUI_AviSoundUpdate((void*)temp, Count);
-	}
-	#endif
+ if(soundlog) wsize += fwrite(temp,1,scalarCount*sizeof(int16),soundlog);
+#ifdef __WIN_DRIVER__
+ if(FCEUI_AviIsRecording()) FCEUI_AviSoundUpdate((void*)temp, Count);
+#endif
 }
 
 int FCEUI_EndWaveRecord()
@@ -101,7 +84,8 @@ bool FCEUI_BeginWaveRecord(const char *fn)
  fputc(1,soundlog);     // PCM
  fputc(0,soundlog);
 
- fputc(1,soundlog);     // Monophonic
+ const int channels = FCEU_GetSoundOutputChannels();
+ fputc(channels,soundlog);
  fputc(0,soundlog);
 
  r=FSettings.SndRate;
@@ -109,12 +93,12 @@ bool FCEUI_BeginWaveRecord(const char *fn)
  fputc((r>>8)&0xFF,soundlog);
  fputc((r>>16)&0xFF,soundlog);
  fputc((r>>24)&0xFF,soundlog);
- r<<=1;
+ r *= channels * 2;
  fputc(r&0xFF,soundlog);
  fputc((r>>8)&0xFF,soundlog);
  fputc((r>>16)&0xFF,soundlog);
  fputc((r>>24)&0xFF,soundlog);
- fputc(2,soundlog);
+ fputc(channels * 2,soundlog);
  fputc(0,soundlog);
  fputc(16,soundlog);
  fputc(0,soundlog);

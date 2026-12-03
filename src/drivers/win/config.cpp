@@ -75,6 +75,17 @@ extern int palsaturation;
 extern int palsharpness;
 extern int palcontrast;
 extern int palbrightness;
+extern int paletteEditorPresetValid[4];
+extern uint8 paletteEditorPresetColors[4][64 * 3];
+extern int paletteEditorPresetSelected;
+extern int paletteEditorLibraryValid[16];
+extern uint8 paletteEditorLibraryColors[16][64 * 3];
+extern char paletteEditorLibraryName[16][48];
+extern char paletteEditorLibraryTags[16][96];
+extern int paletteEditorLibrarySelected;
+extern int paletteEditorRecentCount;
+extern uint8 paletteEditorRecentColors[8][64 * 3];
+extern char paletteEditorRecentName[8][64];
 extern bool paldeemphswap;
 extern int RAMInitOption;
 extern int RAMInitSeed;
@@ -101,6 +112,17 @@ extern int soundAdvPresetValid[4];
 extern int soundAdvPresetVol[4][29];
 extern int soundAdvPresetMute[4][29];
 extern int soundAdvPresetSelected;
+extern int soundMixerMode;
+extern int soundStereoVol[29];
+extern int soundStereoMute[29];
+extern int soundStereoPan[29];
+extern int soundStereoWidth;
+extern int soundStereoPresetWidth[4];
+extern int soundStereoPresetValid[4];
+extern int soundStereoPresetVol[4][29];
+extern int soundStereoPresetMute[4][29];
+extern int soundStereoPresetPan[4][29];
+extern int soundStereoPresetSelected;
 extern int FCEUPPU_MaskEnabled;
 
 extern TASEDITOR_CONFIG taseditorConfig;
@@ -282,6 +304,17 @@ static CFGSTRUCT fceuconfig[] =
 	AC(soundAdvPresetVol),
 	AC(soundAdvPresetMute),
 	AC(soundAdvPresetSelected),
+	AC(soundMixerMode),
+	AC(soundStereoVol),
+	AC(soundStereoMute),
+	AC(soundStereoPan),
+	AC(soundStereoWidth),
+	AC(soundStereoPresetWidth),
+	AC(soundStereoPresetValid),
+	AC(soundStereoPresetVol),
+	AC(soundStereoPresetMute),
+	AC(soundStereoPresetPan),
+	AC(soundStereoPresetSelected),
 	AC(muteTurbo),
 	AC(swapDuty),
 	AC(linearMixer),
@@ -293,6 +326,17 @@ static CFGSTRUCT fceuconfig[] =
 	NAC("eoptions",eoptions),
 	NACA("cpalette",cpalette),
 	NAC("cpalette_count",cpalette_count),
+	AC(paletteEditorPresetValid),
+	AC(paletteEditorPresetColors),
+	AC(paletteEditorPresetSelected),
+	AC(paletteEditorLibraryValid),
+	AC(paletteEditorLibraryColors),
+	AC(paletteEditorLibraryName),
+	AC(paletteEditorLibraryTags),
+	AC(paletteEditorLibrarySelected),
+	AC(paletteEditorRecentCount),
+	AC(paletteEditorRecentColors),
+	AC(paletteEditorRecentName),
 
 	NACA("InputType",InputType),
 

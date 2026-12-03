@@ -27,6 +27,8 @@
 #include "main.h"
 #include "sound.h"
 #include "../../fceu.h"
+#include "../../wave.h"
+#include "../../driver.h"
 
 // Step18: detect Windows default audio endpoint changes and automatically reopen DirectSound output.
 // This fixes cases where switching to headphones/Bluetooth/HDMI leaves the old DirectSound device silent.
@@ -84,6 +86,27 @@ int soundAdvPresetVol[ADV_MIXER_USER_PRESET_COUNT][ADV_MIXER_CHANNEL_COUNT] = { 
 int soundAdvPresetMute[ADV_MIXER_USER_PRESET_COUNT][ADV_MIXER_CHANNEL_COUNT] = { { 0 } };
 int soundAdvPresetSelected = 0;
 
+// Phase 2 stereo/pan mixer. These settings are intentionally independent
+// from the legacy mono advanced mixer so switching modes never overwrites
+// a user's original FCEUX mix.
+int soundMixerMode = 0; // 0 = Original FCEUX Mono, 1 = Stereo/Pan Mixer
+int soundStereoVol[ADV_MIXER_CHANNEL_COUNT] = {
+	256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256
+};
+int soundStereoMute[ADV_MIXER_CHANNEL_COUNT] = { 0 };
+int soundStereoPan[ADV_MIXER_CHANNEL_COUNT] = {
+	128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128,128
+};
+int soundStereoSolo[ADV_MIXER_CHANNEL_COUNT] = { 0 }; // session-only
+int soundStereoWidth = 100; // 0 = mono/narrow, 100 = normal, 200 = extra-wide
+int soundStereoPresetWidth[ADV_MIXER_USER_PRESET_COUNT] = { 100,100,100,100 };
+int soundStereoPresetValid[ADV_MIXER_USER_PRESET_COUNT] = { 0,0,0,0 };
+HWND hAdvancedMixer = 0; // modeless: keep emulation/audio running while tuning
+int soundStereoPresetVol[ADV_MIXER_USER_PRESET_COUNT][ADV_MIXER_CHANNEL_COUNT] = { { 0 } };
+int soundStereoPresetMute[ADV_MIXER_USER_PRESET_COUNT][ADV_MIXER_CHANNEL_COUNT] = { { 0 } };
+int soundStereoPresetPan[ADV_MIXER_USER_PRESET_COUNT][ADV_MIXER_CHANNEL_COUNT] = { { 0 } };
+int soundStereoPresetSelected = 0;
+
 static int soundVolumeEditChanging = 0;
 
 static int ClampSoundValue(int value, int maxValue)
@@ -93,27 +116,43 @@ static int ClampSoundValue(int value, int maxValue)
 	return value;
 }
 
-static int AdvancedMixerHasSolo(void)
+static int MixerHasSolo(const int* solo)
 {
 	for (int i = 0; i < ADV_MIXER_CHANNEL_COUNT; ++i)
-		if (soundAdvSolo[i]) return 1;
+		if (solo[i]) return 1;
 	return 0;
 }
 
-static INLINE int AdvancedMixerEffectiveVolume(int volume, int muted, int row)
+static INLINE int MixerEffectiveVolume(int volume, int muted, int row, const int* solo)
 {
 	if (muted) return 0;
-	if (row >= 0 && row < ADV_MIXER_CHANNEL_COUNT && AdvancedMixerHasSolo() && !soundAdvSolo[row]) return 0;
+	if (row >= 0 && row < ADV_MIXER_CHANNEL_COUNT && MixerHasSolo(solo) && !solo[row]) return 0;
 	return ClampSoundValue(volume, 256);
+}
+
+static INLINE int ScaleParentVolume(int parent, int child)
+{
+	return ClampSoundValue((int)(((int64)ClampSoundValue(parent, 256) * ClampSoundValue(child, 256)) >> 8), 256);
 }
 
 static void ApplyAPUAdvancedVolumeSettings(void)
 {
-	FCEUI_SetSquare1Volume(AdvancedMixerEffectiveVolume(soundSquare1vol, soundAdvAPUMute[0], 0));
-	FCEUI_SetSquare2Volume(AdvancedMixerEffectiveVolume(soundSquare2vol, soundAdvAPUMute[1], 1));
-	FCEUI_SetTriangleVolume(AdvancedMixerEffectiveVolume(soundTrianglevol, soundAdvAPUMute[2], 2));
-	FCEUI_SetNoiseVolume(AdvancedMixerEffectiveVolume(soundNoisevol, soundAdvAPUMute[3], 3));
-	FCEUI_SetPCMVolume(AdvancedMixerEffectiveVolume(soundPCMvol, soundAdvAPUMute[4], 4));
+	if (soundMixerMode)
+	{
+		FCEUI_SetSquare1Volume(ScaleParentVolume(soundSquare1vol, MixerEffectiveVolume(soundStereoVol[0], soundStereoMute[0], 0, soundStereoSolo)));
+		FCEUI_SetSquare2Volume(ScaleParentVolume(soundSquare2vol, MixerEffectiveVolume(soundStereoVol[1], soundStereoMute[1], 1, soundStereoSolo)));
+		FCEUI_SetTriangleVolume(ScaleParentVolume(soundTrianglevol, MixerEffectiveVolume(soundStereoVol[2], soundStereoMute[2], 2, soundStereoSolo)));
+		FCEUI_SetNoiseVolume(ScaleParentVolume(soundNoisevol, MixerEffectiveVolume(soundStereoVol[3], soundStereoMute[3], 3, soundStereoSolo)));
+		FCEUI_SetPCMVolume(ScaleParentVolume(soundPCMvol, MixerEffectiveVolume(soundStereoVol[4], soundStereoMute[4], 4, soundStereoSolo)));
+	}
+	else
+	{
+		FCEUI_SetSquare1Volume(MixerEffectiveVolume(soundSquare1vol, soundAdvAPUMute[0], 0, soundAdvSolo));
+		FCEUI_SetSquare2Volume(MixerEffectiveVolume(soundSquare2vol, soundAdvAPUMute[1], 1, soundAdvSolo));
+		FCEUI_SetTriangleVolume(MixerEffectiveVolume(soundTrianglevol, soundAdvAPUMute[2], 2, soundAdvSolo));
+		FCEUI_SetNoiseVolume(MixerEffectiveVolume(soundNoisevol, soundAdvAPUMute[3], 3, soundAdvSolo));
+		FCEUI_SetPCMVolume(MixerEffectiveVolume(soundPCMvol, soundAdvAPUMute[4], 4, soundAdvSolo));
+	}
 }
 
 static void ApplyExpansionVolumeSettings(void)
@@ -125,16 +164,36 @@ static void ApplyExpansionVolumeSettings(void)
 	FSettings.MMC5Volume = soundMMC5vol;
 	FSettings.N163Volume = soundN163vol;
 	FSettings.S5BVolume = soundS5Bvol;
-	for (i = 0; i < 3; ++i) FSettings.VRC6ChannelVolume[i] = AdvancedMixerEffectiveVolume(soundAdvVRC6Vol[i], soundAdvVRC6Mute[i], 5 + i);
-	for (i = 0; i < 6; ++i) FSettings.VRC7ChannelVolume[i] = AdvancedMixerEffectiveVolume(soundAdvVRC7Vol[i], soundAdvVRC7Mute[i], 12 + i);
-	FSettings.FDSChannelVolume = AdvancedMixerEffectiveVolume(soundAdvFDSVol[0], soundAdvFDSMute[0], 8);
-	for (i = 0; i < 3; ++i) FSettings.MMC5ChannelVolume[i] = AdvancedMixerEffectiveVolume(soundAdvMMC5Vol[i], soundAdvMMC5Mute[i], 9 + i);
-	for (i = 0; i < 8; ++i) FSettings.N163ChannelVolume[i] = AdvancedMixerEffectiveVolume(soundAdvN163Vol[i], soundAdvN163Mute[i], 18 + i);
-	for (i = 0; i < 3; ++i) FSettings.S5BChannelVolume[i] = AdvancedMixerEffectiveVolume(soundAdvS5BVol[i], soundAdvS5BMute[i], 26 + i);
+	if (soundMixerMode)
+	{
+		for (i = 0; i < 3; ++i) FSettings.VRC6ChannelVolume[i] = MixerEffectiveVolume(soundStereoVol[5+i], soundStereoMute[5+i], 5+i, soundStereoSolo);
+		FSettings.FDSChannelVolume = MixerEffectiveVolume(soundStereoVol[8], soundStereoMute[8], 8, soundStereoSolo);
+		for (i = 0; i < 3; ++i) FSettings.MMC5ChannelVolume[i] = MixerEffectiveVolume(soundStereoVol[9+i], soundStereoMute[9+i], 9+i, soundStereoSolo);
+		for (i = 0; i < 6; ++i) FSettings.VRC7ChannelVolume[i] = MixerEffectiveVolume(soundStereoVol[12+i], soundStereoMute[12+i], 12+i, soundStereoSolo);
+		for (i = 0; i < 8; ++i) FSettings.N163ChannelVolume[i] = MixerEffectiveVolume(soundStereoVol[18+i], soundStereoMute[18+i], 18+i, soundStereoSolo);
+		for (i = 0; i < 3; ++i) FSettings.S5BChannelVolume[i] = MixerEffectiveVolume(soundStereoVol[26+i], soundStereoMute[26+i], 26+i, soundStereoSolo);
+	}
+	else
+	{
+		for (i = 0; i < 3; ++i) FSettings.VRC6ChannelVolume[i] = MixerEffectiveVolume(soundAdvVRC6Vol[i], soundAdvVRC6Mute[i], 5+i, soundAdvSolo);
+		for (i = 0; i < 6; ++i) FSettings.VRC7ChannelVolume[i] = MixerEffectiveVolume(soundAdvVRC7Vol[i], soundAdvVRC7Mute[i], 12+i, soundAdvSolo);
+		FSettings.FDSChannelVolume = MixerEffectiveVolume(soundAdvFDSVol[0], soundAdvFDSMute[0], 8, soundAdvSolo);
+		for (i = 0; i < 3; ++i) FSettings.MMC5ChannelVolume[i] = MixerEffectiveVolume(soundAdvMMC5Vol[i], soundAdvMMC5Mute[i], 9+i, soundAdvSolo);
+		for (i = 0; i < 8; ++i) FSettings.N163ChannelVolume[i] = MixerEffectiveVolume(soundAdvN163Vol[i], soundAdvN163Mute[i], 18+i, soundAdvSolo);
+		for (i = 0; i < 3; ++i) FSettings.S5BChannelVolume[i] = MixerEffectiveVolume(soundAdvS5BVol[i], soundAdvS5BMute[i], 26+i, soundAdvSolo);
+	}
 }
 
 static void ApplyAdvancedMixerSettings(void)
 {
+	FSettings.StereoMixer = soundMixerMode ? 1 : 0;
+	const int width = ClampSoundValue(soundStereoWidth, 200);
+	for (int i = 0; i < ADV_MIXER_CHANNEL_COUNT; ++i)
+	{
+		const int rawPan = ClampSoundValue(soundStereoPan[i], 256);
+		const int widenedPan = 128 + ((rawPan - 128) * width) / 100;
+		FSettings.StereoPan[i] = ClampSoundValue(widenedPan, 256);
+	}
 	ApplyAPUAdvancedVolumeSettings();
 	ApplyExpansionVolumeSettings();
 }
@@ -505,102 +564,61 @@ public:
 
 class Player : public OAKRA_Module {
 public:
-
 	int cursor;
 	BufferSet buffers;
 	int scale;
+	int channels;
 
-	//not interpolating! someday it will! 
 	int generate(int samples, void* buf) {
-
 		int64 incr = 256;
-		int64 bufferSamples = buffers.length >> 1;
-
-		//if we're we're too far behind, playback faster
-		if (bufferSamples > soundrate * 3 / 60) {
-			int64 behind = bufferSamples - soundrate / 60;
+		const int frameBytes = channels * 2;
+		int64 bufferFrames = frameBytes ? buffers.length / frameBytes : 0;
+		if (bufferFrames > soundrate * 3 / 60) {
+			int64 behind = bufferFrames - soundrate / 60;
 			incr = behind * 256 * 60 / soundrate / 2;
-			//we multiply our playback rate by 1/2 the number of frames we're behind
 		}
-		if (incr < 256)
-		{
-			//sanity check: should never be less than 256
-			FCEU_printf("OHNO -- %d -- shouldnt be less than 256!\n", incr);
-		}
-
-		incr = (incr * scale) >> 8; //apply scaling factor
-
-		//figure out how many dest samples we can generate at this rate without running out of source samples
-		int destSamplesCanGenerate = (bufferSamples << 8) / incr;
-
-		int todo = std::min(destSamplesCanGenerate, samples);
+		if (incr < 256) incr = 256;
+		incr = (incr * scale) >> 8;
+		int destFramesCanGenerate = (int)((bufferFrames << 8) / incr);
+		int todo = std::min(destFramesCanGenerate, samples);
 		short* sbuf = (short*)buf;
-		for (int i = 0; i < todo; i++) {
-			sbuf[i] = buffers.getShortAtIndex(cursor >> 8);
-			cursor += incr;
+		for (int i = 0; i < todo; ++i) {
+			int srcFrame = cursor >> 8;
+			for (int ch = 0; ch < channels; ++ch)
+				sbuf[i * channels + ch] = buffers.getShortAtIndex(srcFrame * channels + ch);
+			cursor += (int)incr;
 		}
-		buffers.dequeue((cursor >> 8) << 1);
+		buffers.dequeue((cursor >> 8) * frameBytes);
 		cursor &= 255;
-
-		//perhaps mute
-		if (mute) memset(sbuf, 0, samples << 1);
-		else memset(sbuf + todo, 0, (samples - todo) << 1);
-
+		if (mute) memset(sbuf, 0, samples * frameBytes);
+		else memset(sbuf + todo * channels, 0, (samples - todo) * frameBytes);
 		return samples;
 	}
 
 	void receive(int bytes, void* buf) {
-		dsout->lock();
-		buffers.enqueue(bytes, buf);
-		buffers.decay(60);
-		dsout->unlock();
+		dsout->lock(); buffers.enqueue(bytes, buf); buffers.decay(60); dsout->unlock();
 	}
-
 	void throttle() {
-		//wait for the buffer to be satisfactorily low before continuing
 		for (;;) {
-			dsout->lock();
-			int remain = buffers.length >> 1;
-			dsout->unlock();
+			dsout->lock(); int remain = buffers.length / (channels * 2); dsout->unlock();
 			if (remain < soundrate / 60) break;
-			//if(remain<soundrate*scale/256/60) break; ??
 			Sleep(1);
 		}
 	}
-
-	void setScale(int scale) {
-		dsout->lock();
-		this->scale = scale;
-		dsout->unlock();
-	}
-
-	Player() {
-		scale = 256;
-		cursor = 0;
-	}
+	void setScale(int value) { dsout->lock(); scale = value; dsout->unlock(); }
+	Player() { scale = 256; cursor = 0; channels = 1; }
 };
 
-//this class just converts the primary 16bit audio stream to 8bit
 class Player8 : public OAKRA_Module {
 public:
 	Player* player;
-	Player8(Player* player) { this->player = player; }
+	Player8(Player* value) { player = value; }
 	int generate(int samples, void* buf) {
-		int half = samples >> 1;
-		//retrieve first half of 16bit samples
-		player->generate(half, buf);
-		//and convert to 8bit
+		const int scalarSamples = samples * player->channels;
+		short* temp = (short*)alloca(scalarSamples * sizeof(short));
+		player->generate(samples, temp);
 		unsigned char* dbuf = (unsigned char*)buf;
-		short* sbuf = (short*)buf;
-		for (int i = 0; i < half; i++)
-			dbuf[i] = (sbuf[i] >> 8) ^ 0x80;
-		//now retrieve second half
-		int remain = samples - half;
-		short* halfbuf = (short*)alloca(remain << 1);
-		player->generate(remain, halfbuf);
-		dbuf += half;
-		for (int i = 0; i < remain; i++)
-			dbuf[i] = (halfbuf[i] >> 8) ^ 0x80;
+		for (int i = 0; i < scalarSamples; ++i) dbuf[i] = (temp[i] >> 8) ^ 0x80;
 		return samples;
 	}
 };
@@ -788,7 +806,7 @@ void win_SoundInit(int bits) {
 	dsout->beginThread();
 	OAKRA_Format fmt;
 	fmt.format = bits == 8 ? OAKRA_U8 : OAKRA_S16;
-	fmt.channels = 1;
+	fmt.channels = FCEU_GetSoundOutputChannels();
 	fmt.rate = soundrate;
 	fmt.size = OAKRA_Module::calcSize(fmt);
 	OAKRA_Voice* voice = dsout->getVoice(fmt);
@@ -799,6 +817,7 @@ void win_SoundInit(int bits) {
 	}
 
 	player = new Player();
+	player->channels = fmt.channels;
 	player8 = new Player8(player);
 
 	if (voice)
@@ -827,11 +846,11 @@ int InitSound() {
 		//	FCEUD_PrintError("DirectSound: 16-bit sound is not supported.  Forcing 8-bit sound.")
 	}
 
+	ApplyAdvancedMixerSettings();
 	win_SoundInit(bits);
 	if (killsound)
 		TrashSound();
 
-	ApplyAdvancedMixerSettings();
 	SoundRememberCurrentDefaultDevice();
 	FCEUI_Sound(soundrate);
 	return 1;
@@ -846,16 +865,13 @@ void win_SoundSetScale(int scale) {
 }
 
 void win_SoundWriteData(int32* buffer, int count) {
-	//mbg 8/30/07 - this used to be done here, but now its gtting called from somewhere else...
-	//FCEUI_AviSoundUpdate((void*)MBuffer, Count);
 	CheckSoundDeviceChange();
 	if (CheckTrashSound()) return;
-	void* tempbuf = alloca(2 * count);
-	short* sbuf = (short*)tempbuf;
-	for (int i = 0; i < count; i++)
-		sbuf[i] = buffer[i];
-	if (player)
-		player->receive(count * 2, tempbuf);
+	const int channels = FCEU_GetSoundOutputChannels();
+	const int scalarCount = count * channels;
+	short* sbuf = (short*)alloca(sizeof(short) * scalarCount);
+	for (int i = 0; i < scalarCount; ++i) sbuf[i] = (short)buffer[i];
+	if (player) player->receive(scalarCount * 2, sbuf);
 }
 
 
@@ -870,6 +886,8 @@ void win_SoundWriteData(int32* buffer, int count) {
 #define ADV_MIXER_EDIT_BASE   1700
 #define ADV_MIXER_MUTE_BASE   1800
 #define ADV_MIXER_SOLO_BASE   1900
+#define ADV_MIXER_PAN_BASE    2000
+#define ADV_MIXER_PANTEXT_BASE 2100
 
 #define ADV_MIXER_PAGE_COUNT 5
 
@@ -938,6 +956,15 @@ static HWND advancedMixerSliderWnd[ADV_MIXER_ROW_COUNT];
 static HWND advancedMixerEditWnd[ADV_MIXER_ROW_COUNT];
 static HWND advancedMixerMuteWnd[ADV_MIXER_ROW_COUNT];
 static HWND advancedMixerSoloWnd[ADV_MIXER_ROW_COUNT];
+static HWND advancedMixerPanWnd[ADV_MIXER_ROW_COUNT];
+static HWND advancedMixerPanTextWnd[ADV_MIXER_ROW_COUNT];
+
+static INLINE int AdvancedMixerIsStereo(void) { return soundMixerMode ? 1 : 0; }
+static INLINE int* AdvancedMixerVolumePtr(int row) { return AdvancedMixerIsStereo() ? &soundStereoVol[row] : advancedMixerRows[row].volume; }
+static INLINE int* AdvancedMixerMutePtr(int row) { return AdvancedMixerIsStereo() ? &soundStereoMute[row] : advancedMixerRows[row].muted; }
+static INLINE int* AdvancedMixerSoloPtr(int row) { return AdvancedMixerIsStereo() ? &soundStereoSolo[row] : &soundAdvSolo[row]; }
+static INLINE int* AdvancedMixerPresetValidPtr(void) { return AdvancedMixerIsStereo() ? soundStereoPresetValid : soundAdvPresetValid; }
+static INLINE int* AdvancedMixerPresetSelectedPtr(void) { return AdvancedMixerIsStereo() ? &soundStereoPresetSelected : &soundAdvPresetSelected; }
 
 static const char* kAdvancedMixerPresetDefault = "Default (Flat)";
 static const char* kAdvancedMixerPresetUserFmt = "User Preset %d%s";
@@ -947,6 +974,12 @@ static const char* kAdvancedMixerPresetDefaultSaveMessage = "The built-in Defaul
 static const char* kAdvancedMixerPresetClearMessage = "Clear the selected user preset?";
 static const char* kAdvancedMixerSoloOff = "Solo: Off";
 static const char* kAdvancedMixerSoloFmt = "Solo: %d active";
+static const char* kAdvancedMixerPresetGroupMono = "Mono Mixer Preset";
+static const char* kAdvancedMixerPresetGroupStereo = "Stereo Mixer Preset";
+static const char* kAdvancedMixerInfoMono = "Original Mono mixer. Game audio stays live while this window is open; Volume/Mute/Solo affect only the legacy mono path.";
+static const char* kAdvancedMixerInfoStereo = "Stereo/Pan mixer. Game audio stays live; Pan: L100 = hard left, C = center, R100 = hard right.";
+static const char* kAdvancedMixerOutputMonoFmt = "Output: Original FCEUX Mono | 1 ch | %d Hz";
+static const char* kAdvancedMixerOutputStereoFmt = "Output: Stereo/Pan Mixer | 2 ch | %d Hz";
 
 static int AdvancedMixerDluX(HWND hwndDlg, int value)
 {
@@ -964,208 +997,151 @@ static int AdvancedMixerDluY(HWND hwndDlg, int value)
 
 static void AdvancedMixerSetEdit(HWND hwndDlg, int row)
 {
-	char buf[16];
-	if (row < 0 || row >= ADV_MIXER_ROW_COUNT) return;
-	sprintf(buf, "%d", *advancedMixerRows[row].volume);
-	advancedMixerEditChanging++;
-	SetDlgItemText(hwndDlg, ADV_MIXER_EDIT_BASE + row, buf);
-	advancedMixerEditChanging--;
+	char buf[16]; if (row < 0 || row >= ADV_MIXER_ROW_COUNT) return;
+	sprintf(buf, "%d", *AdvancedMixerVolumePtr(row));
+	advancedMixerEditChanging++; SetDlgItemText(hwndDlg, ADV_MIXER_EDIT_BASE + row, buf); advancedMixerEditChanging--;
+}
+
+static void AdvancedMixerSetPanText(HWND hwndDlg, int row)
+{
+	if (!AdvancedMixerIsStereo() || row < 0 || row >= ADV_MIXER_ROW_COUNT) return;
+	char buf[16]; int p = ClampSoundValue(soundStereoPan[row],256);
+	if (p == 128) strcpy(buf,"C");
+	else if (p < 128) sprintf(buf,"L%d", (128-p)*100/128);
+	else sprintf(buf,"R%d", (p-128)*100/128);
+	SetDlgItemText(hwndDlg, ADV_MIXER_PANTEXT_BASE + row, buf);
 }
 
 static int AdvancedMixerSoloCount(void)
 {
-	int count = 0;
-	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i)
-		if (soundAdvSolo[i]) ++count;
-	return count;
+	int count=0; for(int i=0;i<ADV_MIXER_ROW_COUNT;++i) if(*AdvancedMixerSoloPtr(i)) ++count; return count;
 }
-
 static void AdvancedMixerRefreshSoloStatus(HWND hwndDlg)
 {
-	char buf[64];
-	const int count = AdvancedMixerSoloCount();
-	if (count == 0)
-		SetDlgItemText(hwndDlg, IDC_ADV_MIXER_SOLO_STATUS, kAdvancedMixerSoloOff);
-	else
-	{
-		sprintf(buf, kAdvancedMixerSoloFmt, count);
-		SetDlgItemText(hwndDlg, IDC_ADV_MIXER_SOLO_STATUS, buf);
-	}
+	char buf[64]; int count=AdvancedMixerSoloCount();
+	if(!count) SetDlgItemText(hwndDlg,IDC_ADV_MIXER_SOLO_STATUS,kAdvancedMixerSoloOff);
+	else { sprintf(buf,kAdvancedMixerSoloFmt,count); SetDlgItemText(hwndDlg,IDC_ADV_MIXER_SOLO_STATUS,buf); }
 }
-
-static void AdvancedMixerRefreshRow(HWND hwndDlg, int row)
+static void AdvancedMixerRefreshRow(HWND hwndDlg,int row)
 {
-	if (row < 0 || row >= ADV_MIXER_ROW_COUNT) return;
-	SendDlgItemMessage(hwndDlg, ADV_MIXER_SLIDER_BASE + row, TBM_SETPOS, TRUE,
-		ClampSoundValue(*advancedMixerRows[row].volume, 256));
-	CheckDlgButton(hwndDlg, ADV_MIXER_MUTE_BASE + row,
-		*advancedMixerRows[row].muted ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(hwndDlg, ADV_MIXER_SOLO_BASE + row,
-		soundAdvSolo[row] ? BST_CHECKED : BST_UNCHECKED);
-	AdvancedMixerSetEdit(hwndDlg, row);
+	if(row<0||row>=ADV_MIXER_ROW_COUNT)return;
+	SendDlgItemMessage(hwndDlg,ADV_MIXER_SLIDER_BASE+row,TBM_SETPOS,TRUE,ClampSoundValue(*AdvancedMixerVolumePtr(row),256));
+	CheckDlgButton(hwndDlg,ADV_MIXER_MUTE_BASE+row,*AdvancedMixerMutePtr(row)?BST_CHECKED:BST_UNCHECKED);
+	CheckDlgButton(hwndDlg,ADV_MIXER_SOLO_BASE+row,*AdvancedMixerSoloPtr(row)?BST_CHECKED:BST_UNCHECKED);
+	if(AdvancedMixerIsStereo()) { SendDlgItemMessage(hwndDlg,ADV_MIXER_PAN_BASE+row,TBM_SETPOS,TRUE,ClampSoundValue(soundStereoPan[row],256)); AdvancedMixerSetPanText(hwndDlg,row); }
+	AdvancedMixerSetEdit(hwndDlg,row);
 }
+static void AdvancedMixerRefreshAll(HWND hwndDlg){for(int i=0;i<ADV_MIXER_ROW_COUNT;++i)AdvancedMixerRefreshRow(hwndDlg,i);AdvancedMixerRefreshSoloStatus(hwndDlg);}
+static void AdvancedMixerClearSolo(void){for(int i=0;i<ADV_MIXER_ROW_COUNT;++i)*AdvancedMixerSoloPtr(i)=0;}
 
-static void AdvancedMixerRefreshAll(HWND hwndDlg)
+static void AdvancedMixerResetRange(int firstRow,int rowCount)
 {
-	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i)
-		AdvancedMixerRefreshRow(hwndDlg, i);
-	AdvancedMixerRefreshSoloStatus(hwndDlg);
+	for(int i=0;i<rowCount;++i){int row=firstRow+i;if(row<0||row>=ADV_MIXER_ROW_COUNT)continue;
+		*AdvancedMixerVolumePtr(row)=256;*AdvancedMixerMutePtr(row)=0;*AdvancedMixerSoloPtr(row)=0;
+		if(AdvancedMixerIsStereo())soundStereoPan[row]=128;}
 }
-
-static void AdvancedMixerClearSolo(void)
-{
-	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i) soundAdvSolo[i] = 0;
-}
-
 static void AdvancedMixerResetAPU(void)
 {
-	for (int i = 0; i < 5; ++i)
-	{
-		soundAdvAPUMute[i] = 0;
-		soundAdvSolo[i] = 0;
-	}
+	if(AdvancedMixerIsStereo()) AdvancedMixerResetRange(0,5);
+	else { for(int i=0;i<5;++i){soundAdvAPUMute[i]=0;soundAdvSolo[i]=0;} }
 }
-
 static void AdvancedMixerResetExpansion(void)
 {
-	for (int i = 0; i < 3; ++i) { soundAdvVRC6Vol[i] = 256; soundAdvVRC6Mute[i] = 0; }
-	for (int i = 0; i < 6; ++i) { soundAdvVRC7Vol[i] = 256; soundAdvVRC7Mute[i] = 0; }
-	soundAdvFDSVol[0] = 256; soundAdvFDSMute[0] = 0;
-	for (int i = 0; i < 3; ++i) { soundAdvMMC5Vol[i] = 256; soundAdvMMC5Mute[i] = 0; }
-	for (int i = 0; i < 8; ++i) { soundAdvN163Vol[i] = 256; soundAdvN163Mute[i] = 0; }
-	for (int i = 0; i < 3; ++i) { soundAdvS5BVol[i] = 256; soundAdvS5BMute[i] = 0; }
-	for (int i = 5; i < ADV_MIXER_CHANNEL_COUNT; ++i) soundAdvSolo[i] = 0;
+	if(AdvancedMixerIsStereo()) AdvancedMixerResetRange(5,ADV_MIXER_CHANNEL_COUNT-5);
+	else { for(int i=0;i<3;++i){soundAdvVRC6Vol[i]=256;soundAdvVRC6Mute[i]=0;} for(int i=0;i<6;++i){soundAdvVRC7Vol[i]=256;soundAdvVRC7Mute[i]=0;}
+		soundAdvFDSVol[0]=256;soundAdvFDSMute[0]=0;for(int i=0;i<3;++i){soundAdvMMC5Vol[i]=256;soundAdvMMC5Mute[i]=0;}
+		for(int i=0;i<8;++i){soundAdvN163Vol[i]=256;soundAdvN163Mute[i]=0;}for(int i=0;i<3;++i){soundAdvS5BVol[i]=256;soundAdvS5BMute[i]=0;}
+		for(int i=5;i<ADV_MIXER_CHANNEL_COUNT;++i)soundAdvSolo[i]=0; }
+}
+static void AdvancedMixerResetCurrentPage(void){if(advancedMixerCurrentPage<0||advancedMixerCurrentPage>=ADV_MIXER_PAGE_COUNT)advancedMixerCurrentPage=0;AdvancedMixerResetRange(advancedMixerPages[advancedMixerCurrentPage].firstRow,advancedMixerPages[advancedMixerCurrentPage].rowCount);}
+static void AdvancedMixerResetAll(void){AdvancedMixerResetRange(0,ADV_MIXER_ROW_COUNT);}
+
+static void AdvancedMixerRefreshWidth(HWND hwndDlg)
+{
+	if (!hwndDlg) return;
+	const int width = ClampSoundValue(soundStereoWidth, 200);
+	SendDlgItemMessage(hwndDlg, IDC_ADV_MIXER_WIDTH_SLIDER, TBM_SETPOS, TRUE, width);
+	char buf[16]; sprintf(buf, "%d%%", width); SetDlgItemText(hwndDlg, IDC_ADV_MIXER_WIDTH_TEXT, buf);
 }
 
-static void AdvancedMixerResetRange(int firstRow, int rowCount)
+static void AdvancedMixerCenterAllPan(void)
 {
-	for (int i = 0; i < rowCount; ++i)
+	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i) soundStereoPan[i] = 128;
+}
+
+static void AdvancedMixerSwapLR(void)
+{
+	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i) soundStereoPan[i] = 256 - ClampSoundValue(soundStereoPan[i], 256);
+}
+
+static void AdvancedMixerApplyPanLayout(int layout)
+{
+	static const int apu[5] = { 64,192,128,96,160 };
+	static const int vrc6[3] = { 64,192,128 };
+	static const int mmc5[3] = { 64,192,128 };
+	static const int vrc7[6] = { 48,88,120,136,168,208 };
+	static const int n163[8] = { 48,80,112,128,128,144,176,208 };
+	static const int s5b[3] = { 64,128,192 };
+	if (layout == 0 || layout == 2)
+		for (int i = 0; i < 5; ++i) soundStereoPan[i] = apu[i];
+	if (layout == 1 || layout == 2)
 	{
-		const int row = firstRow + i;
-		if (row < 0 || row >= ADV_MIXER_ROW_COUNT) continue;
-		*advancedMixerRows[row].volume = 256;
-		*advancedMixerRows[row].muted = 0;
-		soundAdvSolo[row] = 0;
+		for (int i = 0; i < 3; ++i) soundStereoPan[5+i] = vrc6[i];
+		soundStereoPan[8] = 128;
+		for (int i = 0; i < 3; ++i) soundStereoPan[9+i] = mmc5[i];
+		for (int i = 0; i < 6; ++i) soundStereoPan[12+i] = vrc7[i];
+		for (int i = 0; i < 8; ++i) soundStereoPan[18+i] = n163[i];
+		for (int i = 0; i < 3; ++i) soundStereoPan[26+i] = s5b[i];
 	}
 }
 
-static void AdvancedMixerResetCurrentPage(void)
+static void AdvancedMixerRefreshModeUI(HWND hwndDlg)
 {
-	if (advancedMixerCurrentPage < 0 || advancedMixerCurrentPage >= ADV_MIXER_PAGE_COUNT)
-		advancedMixerCurrentPage = 0;
-	AdvancedMixerResetRange(advancedMixerPages[advancedMixerCurrentPage].firstRow,
-		advancedMixerPages[advancedMixerCurrentPage].rowCount);
+	if (!hwndDlg) return;
+	char buf[160];
+	SetDlgItemText(hwndDlg, IDC_ADV_MIXER_PRESET_GROUP, AdvancedMixerIsStereo() ? kAdvancedMixerPresetGroupStereo : kAdvancedMixerPresetGroupMono);
+	SetDlgItemText(hwndDlg, IDC_ADV_MIXER_INFO, AdvancedMixerIsStereo() ? kAdvancedMixerInfoStereo : kAdvancedMixerInfoMono);
+	sprintf(buf, AdvancedMixerIsStereo() ? kAdvancedMixerOutputStereoFmt : kAdvancedMixerOutputMonoFmt, soundrate);
+	SetDlgItemText(hwndDlg, IDC_ADV_MIXER_OUTPUT_STATUS, buf);
+	const BOOL stereo = AdvancedMixerIsStereo() ? TRUE : FALSE;
+	const int stereoIds[] = { IDC_ADV_MIXER_WIDTH_LABEL, IDC_ADV_MIXER_WIDTH_SLIDER, IDC_ADV_MIXER_WIDTH_TEXT,
+		IDC_ADV_MIXER_PAN_LAYOUT_LABEL, IDC_ADV_MIXER_PAN_LAYOUT_COMBO, IDC_ADV_MIXER_PAN_LAYOUT_APPLY,
+		IDC_ADV_MIXER_CENTER_ALL, IDC_ADV_MIXER_SWAP_LR };
+	for (int i = 0; i < (int)(sizeof(stereoIds)/sizeof(stereoIds[0])); ++i) EnableWindow(GetDlgItem(hwndDlg, stereoIds[i]), stereo);
+	AdvancedMixerRefreshWidth(hwndDlg);
 }
 
-static void AdvancedMixerResetAll(void)
+static void AdvancedMixerRefreshPresetCombo(HWND hwndDlg,int keepSelection)
 {
-	AdvancedMixerResetRange(0, ADV_MIXER_ROW_COUNT);
+	HWND combo=GetDlgItem(hwndDlg,IDC_ADV_MIXER_PRESET_COMBO);if(!combo)return;int* valid=AdvancedMixerPresetValidPtr();int* selectedPtr=AdvancedMixerPresetSelectedPtr();
+	int selected=keepSelection;if(selected<0||selected>ADV_MIXER_USER_PRESET_COUNT)selected=ClampSoundValue(*selectedPtr,ADV_MIXER_USER_PRESET_COUNT);
+	SendMessage(combo,CB_RESETCONTENT,0,0);SendMessage(combo,CB_ADDSTRING,0,(LPARAM)kAdvancedMixerPresetDefault);
+	for(int i=0;i<ADV_MIXER_USER_PRESET_COUNT;++i){char buf[64];sprintf(buf,kAdvancedMixerPresetUserFmt,i+1,valid[i]?"":kAdvancedMixerPresetEmpty);SendMessage(combo,CB_ADDSTRING,0,(LPARAM)buf);}
+	SendMessage(combo,CB_SETCURSEL,selected,0);*selectedPtr=selected;
 }
-
-static void AdvancedMixerRefreshPresetCombo(HWND hwndDlg, int keepSelection)
+static int AdvancedMixerGetPresetSelection(HWND hwndDlg){int sel=(int)SendDlgItemMessage(hwndDlg,IDC_ADV_MIXER_PRESET_COMBO,CB_GETCURSEL,0,0);if(sel<0||sel>ADV_MIXER_USER_PRESET_COUNT)sel=0;return sel;}
+static void AdvancedMixerUpdatePresetButtons(HWND hwndDlg){int sel=AdvancedMixerGetPresetSelection(hwndDlg);int* valid=AdvancedMixerPresetValidPtr();EnableWindow(GetDlgItem(hwndDlg,IDC_ADV_MIXER_PRESET_LOAD),(sel==0||valid[sel-1])?TRUE:FALSE);EnableWindow(GetDlgItem(hwndDlg,IDC_ADV_MIXER_PRESET_SAVE),sel>0);EnableWindow(GetDlgItem(hwndDlg,IDC_ADV_MIXER_PRESET_CLEAR),(sel>0&&valid[sel-1])?TRUE:FALSE);}
+static BOOL AdvancedMixerLoadPreset(HWND hwndDlg,int sel)
 {
-	HWND combo = GetDlgItem(hwndDlg, IDC_ADV_MIXER_PRESET_COMBO);
-	if (!combo) return;
-
-	int selected = keepSelection;
-	if (selected < 0 || selected > ADV_MIXER_USER_PRESET_COUNT)
-		selected = ClampSoundValue(soundAdvPresetSelected, ADV_MIXER_USER_PRESET_COUNT);
-
-	SendMessage(combo, CB_RESETCONTENT, 0, 0);
-	SendMessage(combo, CB_ADDSTRING, 0, (LPARAM)kAdvancedMixerPresetDefault);
-	for (int i = 0; i < ADV_MIXER_USER_PRESET_COUNT; ++i)
-	{
-		char buf[64];
-		sprintf(buf, kAdvancedMixerPresetUserFmt, i + 1,
-			soundAdvPresetValid[i] ? "" : kAdvancedMixerPresetEmpty);
-		SendMessage(combo, CB_ADDSTRING, 0, (LPARAM)buf);
-	}
-	SendMessage(combo, CB_SETCURSEL, selected, 0);
-	soundAdvPresetSelected = selected;
+	int* selectedPtr=AdvancedMixerPresetSelectedPtr(); if(sel<=0){AdvancedMixerResetAll();AdvancedMixerClearSolo();if(AdvancedMixerIsStereo())soundStereoWidth=100;*selectedPtr=0;return TRUE;} int slot=sel-1; int* valid=AdvancedMixerPresetValidPtr();
+	if(slot<0||slot>=ADV_MIXER_USER_PRESET_COUNT||!valid[slot]){MessageBox(hwndDlg,kAdvancedMixerPresetEmptyMessage,"Advanced Mixer",MB_OK|MB_ICONINFORMATION);return FALSE;}
+	for(int i=0;i<ADV_MIXER_ROW_COUNT;++i){if(AdvancedMixerIsStereo()){soundStereoVol[i]=ClampSoundValue(soundStereoPresetVol[slot][i],256);soundStereoMute[i]=soundStereoPresetMute[slot][i]?1:0;soundStereoPan[i]=ClampSoundValue(soundStereoPresetPan[slot][i],256);}else{*advancedMixerRows[i].volume=ClampSoundValue(soundAdvPresetVol[slot][i],256);*advancedMixerRows[i].muted=soundAdvPresetMute[slot][i]?1:0;}}
+	if(AdvancedMixerIsStereo()) soundStereoWidth=ClampSoundValue(soundStereoPresetWidth[slot],200);
+	AdvancedMixerClearSolo();*selectedPtr=sel;return TRUE;
 }
-
-static int AdvancedMixerGetPresetSelection(HWND hwndDlg)
+static BOOL AdvancedMixerSavePreset(HWND hwndDlg,int sel)
 {
-	int sel = (int)SendDlgItemMessage(hwndDlg, IDC_ADV_MIXER_PRESET_COMBO, CB_GETCURSEL, 0, 0);
-	if (sel < 0 || sel > ADV_MIXER_USER_PRESET_COUNT) sel = 0;
-	return sel;
+	if(sel<=0){MessageBox(hwndDlg,kAdvancedMixerPresetDefaultSaveMessage,"Advanced Mixer",MB_OK|MB_ICONINFORMATION);return FALSE;}int slot=sel-1;if(slot<0||slot>=ADV_MIXER_USER_PRESET_COUNT)return FALSE;
+	for(int i=0;i<ADV_MIXER_ROW_COUNT;++i){if(AdvancedMixerIsStereo()){soundStereoPresetVol[slot][i]=ClampSoundValue(soundStereoVol[i],256);soundStereoPresetMute[slot][i]=soundStereoMute[i]?1:0;soundStereoPresetPan[slot][i]=ClampSoundValue(soundStereoPan[i],256);}else{soundAdvPresetVol[slot][i]=ClampSoundValue(*advancedMixerRows[i].volume,256);soundAdvPresetMute[slot][i]=*advancedMixerRows[i].muted?1:0;}}
+	if(AdvancedMixerIsStereo()) soundStereoPresetWidth[slot]=ClampSoundValue(soundStereoWidth,200);
+	AdvancedMixerPresetValidPtr()[slot]=1;*AdvancedMixerPresetSelectedPtr()=sel;AdvancedMixerRefreshPresetCombo(hwndDlg,sel);AdvancedMixerUpdatePresetButtons(hwndDlg);return TRUE;
 }
-
-static void AdvancedMixerUpdatePresetButtons(HWND hwndDlg)
+static void AdvancedMixerClearPreset(HWND hwndDlg,int sel)
 {
-	const int sel = AdvancedMixerGetPresetSelection(hwndDlg);
-	const BOOL canLoad = (sel == 0 || soundAdvPresetValid[sel - 1]) ? TRUE : FALSE;
-	EnableWindow(GetDlgItem(hwndDlg, IDC_ADV_MIXER_PRESET_LOAD), canLoad);
-	EnableWindow(GetDlgItem(hwndDlg, IDC_ADV_MIXER_PRESET_SAVE), sel > 0 ? TRUE : FALSE);
-	EnableWindow(GetDlgItem(hwndDlg, IDC_ADV_MIXER_PRESET_CLEAR),
-		(sel > 0 && soundAdvPresetValid[sel - 1]) ? TRUE : FALSE);
-}
-
-static BOOL AdvancedMixerLoadPreset(HWND hwndDlg, int sel)
-{
-	if (sel <= 0)
-	{
-		AdvancedMixerResetAll();
-		AdvancedMixerClearSolo();
-		soundAdvPresetSelected = 0;
-		return TRUE;
-	}
-
-	const int slot = sel - 1;
-	if (slot < 0 || slot >= ADV_MIXER_USER_PRESET_COUNT || !soundAdvPresetValid[slot])
-	{
-		MessageBox(hwndDlg, kAdvancedMixerPresetEmptyMessage, "Advanced Mixer", MB_OK | MB_ICONINFORMATION);
-		return FALSE;
-	}
-
-	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i)
-	{
-		*advancedMixerRows[i].volume = ClampSoundValue(soundAdvPresetVol[slot][i], 256);
-		*advancedMixerRows[i].muted = soundAdvPresetMute[slot][i] ? 1 : 0;
-	}
-	AdvancedMixerClearSolo();
-	soundAdvPresetSelected = sel;
-	return TRUE;
-}
-
-static BOOL AdvancedMixerSavePreset(HWND hwndDlg, int sel)
-{
-	if (sel <= 0)
-	{
-		MessageBox(hwndDlg, kAdvancedMixerPresetDefaultSaveMessage, "Advanced Mixer", MB_OK | MB_ICONINFORMATION);
-		return FALSE;
-	}
-
-	const int slot = sel - 1;
-	if (slot < 0 || slot >= ADV_MIXER_USER_PRESET_COUNT) return FALSE;
-	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i)
-	{
-		soundAdvPresetVol[slot][i] = ClampSoundValue(*advancedMixerRows[i].volume, 256);
-		soundAdvPresetMute[slot][i] = *advancedMixerRows[i].muted ? 1 : 0;
-	}
-	soundAdvPresetValid[slot] = 1;
-	soundAdvPresetSelected = sel;
-	AdvancedMixerRefreshPresetCombo(hwndDlg, sel);
-	AdvancedMixerUpdatePresetButtons(hwndDlg);
-	return TRUE;
-}
-
-static void AdvancedMixerClearPreset(HWND hwndDlg, int sel)
-{
-	if (sel <= 0) return;
-	const int slot = sel - 1;
-	if (slot < 0 || slot >= ADV_MIXER_USER_PRESET_COUNT || !soundAdvPresetValid[slot]) return;
-	if (MessageBox(hwndDlg, kAdvancedMixerPresetClearMessage, "Advanced Mixer", MB_YESNO | MB_ICONQUESTION) != IDYES)
-		return;
-
-	soundAdvPresetValid[slot] = 0;
-	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i)
-	{
-		soundAdvPresetVol[slot][i] = 0;
-		soundAdvPresetMute[slot][i] = 0;
-	}
-	AdvancedMixerRefreshPresetCombo(hwndDlg, sel);
-	AdvancedMixerUpdatePresetButtons(hwndDlg);
+	if(sel<=0)return;int slot=sel-1;int* valid=AdvancedMixerPresetValidPtr();if(slot<0||slot>=ADV_MIXER_USER_PRESET_COUNT||!valid[slot])return;if(MessageBox(hwndDlg,kAdvancedMixerPresetClearMessage,"Advanced Mixer",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
+	valid[slot]=0;for(int i=0;i<ADV_MIXER_ROW_COUNT;++i){if(AdvancedMixerIsStereo()){soundStereoPresetVol[slot][i]=0;soundStereoPresetMute[slot][i]=0;soundStereoPresetPan[slot][i]=128;}else{soundAdvPresetVol[slot][i]=0;soundAdvPresetMute[slot][i]=0;}}
+	if(AdvancedMixerIsStereo()) soundStereoPresetWidth[slot]=100;
+	AdvancedMixerRefreshPresetCombo(hwndDlg,sel);AdvancedMixerUpdatePresetButtons(hwndDlg);
 }
 
 static void AdvancedMixerGetPageRect(HWND hwndDlg, RECT* pageRect)
@@ -1184,74 +1160,29 @@ static void AdvancedMixerGetPageRect(HWND hwndDlg, RECT* pageRect)
 
 static void AdvancedMixerLayoutCurrentPage(HWND hwndDlg)
 {
-	RECT pageRect;
-	AdvancedMixerGetPageRect(hwndDlg, &pageRect);
-	if (IsRectEmpty(&pageRect)) return;
-
-	const int marginX = AdvancedMixerDluX(hwndDlg, 8);
-	const int marginY = AdvancedMixerDluY(hwndDlg, 6);
-	const int headerH = AdvancedMixerDluY(hwndDlg, 12);
-	const int rowStep = AdvancedMixerDluY(hwndDlg, 19);
-	const int labelW = AdvancedMixerDluX(hwndDlg, 86);
-	const int editW = AdvancedMixerDluX(hwndDlg, 34);
-	const int muteW = AdvancedMixerDluX(hwndDlg, 42);
-	const int soloW = AdvancedMixerDluX(hwndDlg, 38);
-	const int gap = AdvancedMixerDluX(hwndDlg, 5);
-	const int labelH = AdvancedMixerDluY(hwndDlg, 12);
-	const int editH = AdvancedMixerDluY(hwndDlg, 13);
-	const int sliderH = AdvancedMixerDluY(hwndDlg, 16);
-
-	const int left = pageRect.left + marginX;
-	const int right = pageRect.right - marginX;
-	const int sliderX = left + labelW + gap;
-	const int soloX = right - soloW;
-	const int muteX = soloX - gap - muteW;
-	const int editX = muteX - gap - editW;
-	int sliderW = editX - gap - sliderX;
-	if (sliderW < AdvancedMixerDluX(hwndDlg, 80)) sliderW = AdvancedMixerDluX(hwndDlg, 80);
-
-	if (advancedMixerPageBackgroundWnd)
-	{
-		MoveWindow(advancedMixerPageBackgroundWnd, pageRect.left, pageRect.top,
-			pageRect.right - pageRect.left, pageRect.bottom - pageRect.top, TRUE);
-	}
-
-	const int headerY = pageRect.top + marginY;
-	MoveWindow(GetDlgItem(hwndDlg, IDC_ADV_MIXER_HEADER_CHANNEL), left, headerY, labelW, headerH, TRUE);
-	MoveWindow(GetDlgItem(hwndDlg, IDC_ADV_MIXER_HEADER_VOLUME), sliderX, headerY, sliderW + gap + editW, headerH, TRUE);
-	MoveWindow(GetDlgItem(hwndDlg, IDC_ADV_MIXER_HEADER_MUTE), muteX, headerY, muteW, headerH, TRUE);
-	MoveWindow(GetDlgItem(hwndDlg, IDC_ADV_MIXER_HEADER_SOLO), soloX, headerY, soloW, headerH, TRUE);
-
-	for (int i = 0; i < ADV_MIXER_ROW_COUNT; ++i)
-	{
-		ShowWindow(advancedMixerLabelWnd[i], SW_HIDE);
-		ShowWindow(advancedMixerSliderWnd[i], SW_HIDE);
-		ShowWindow(advancedMixerEditWnd[i], SW_HIDE);
-		ShowWindow(advancedMixerMuteWnd[i], SW_HIDE);
-		ShowWindow(advancedMixerSoloWnd[i], SW_HIDE);
-	}
-
-	if (advancedMixerCurrentPage < 0 || advancedMixerCurrentPage >= ADV_MIXER_PAGE_COUNT)
-		advancedMixerCurrentPage = 0;
-
-	const AdvancedMixerPage* page = &advancedMixerPages[advancedMixerCurrentPage];
-	for (int i = 0; i < page->rowCount; ++i)
-	{
-		const int row = page->firstRow + i;
-		const int y = headerY + headerH + AdvancedMixerDluY(hwndDlg, 2) + i * rowStep;
-
-		MoveWindow(advancedMixerLabelWnd[row], left, y + AdvancedMixerDluY(hwndDlg, 2), labelW, labelH, TRUE);
-		MoveWindow(advancedMixerSliderWnd[row], sliderX, y, sliderW, sliderH, TRUE);
-		MoveWindow(advancedMixerEditWnd[row], editX, y, editW, editH, TRUE);
-		MoveWindow(advancedMixerMuteWnd[row], muteX, y, muteW, editH, TRUE);
-		MoveWindow(advancedMixerSoloWnd[row], soloX, y, soloW, editH, TRUE);
-
-		ShowWindow(advancedMixerLabelWnd[row], SW_SHOW);
-		ShowWindow(advancedMixerSliderWnd[row], SW_SHOW);
-		ShowWindow(advancedMixerEditWnd[row], SW_SHOW);
-		ShowWindow(advancedMixerMuteWnd[row], SW_SHOW);
-		ShowWindow(advancedMixerSoloWnd[row], SW_SHOW);
-	}
+	RECT pageRect; AdvancedMixerGetPageRect(hwndDlg,&pageRect); if(IsRectEmpty(&pageRect))return;
+	const int marginX=AdvancedMixerDluX(hwndDlg,8),marginY=AdvancedMixerDluY(hwndDlg,6),headerH=AdvancedMixerDluY(hwndDlg,12),rowStep=AdvancedMixerDluY(hwndDlg,19);
+	const int labelW=AdvancedMixerDluX(hwndDlg,82),editW=AdvancedMixerDluX(hwndDlg,34),muteW=AdvancedMixerDluX(hwndDlg,42),soloW=AdvancedMixerDluX(hwndDlg,38),gap=AdvancedMixerDluX(hwndDlg,5);
+	const int panW=AdvancedMixerDluX(hwndDlg,92),panTextW=AdvancedMixerDluX(hwndDlg,34),labelH=AdvancedMixerDluY(hwndDlg,12),editH=AdvancedMixerDluY(hwndDlg,13),sliderH=AdvancedMixerDluY(hwndDlg,16);
+	const int left=pageRect.left+marginX,right=pageRect.right-marginX,sliderX=left+labelW+gap,soloX=right-soloW,muteX=soloX-gap-muteW;
+	int editX,sliderW,panX=0,panTextX=0;
+	if(AdvancedMixerIsStereo()){panTextX=muteX-gap-panTextW;panX=panTextX-gap-panW;editX=panX-gap-editW;sliderW=editX-gap-sliderX;}
+	else {editX=muteX-gap-editW;sliderW=editX-gap-sliderX;}
+	if(sliderW<AdvancedMixerDluX(hwndDlg,80))sliderW=AdvancedMixerDluX(hwndDlg,80);
+	if(advancedMixerPageBackgroundWnd)MoveWindow(advancedMixerPageBackgroundWnd,pageRect.left,pageRect.top,pageRect.right-pageRect.left,pageRect.bottom-pageRect.top,TRUE);
+	const int headerY=pageRect.top+marginY;
+	MoveWindow(GetDlgItem(hwndDlg,IDC_ADV_MIXER_HEADER_CHANNEL),left,headerY,labelW,headerH,TRUE);
+	MoveWindow(GetDlgItem(hwndDlg,IDC_ADV_MIXER_HEADER_VOLUME),sliderX,headerY,sliderW+gap+editW,headerH,TRUE);
+	HWND panHeader=GetDlgItem(hwndDlg,IDC_ADV_MIXER_HEADER_PAN); ShowWindow(panHeader,AdvancedMixerIsStereo()?SW_SHOW:SW_HIDE);
+	if(AdvancedMixerIsStereo())MoveWindow(panHeader,panX,headerY,panW+gap+panTextW,headerH,TRUE);
+	MoveWindow(GetDlgItem(hwndDlg,IDC_ADV_MIXER_HEADER_MUTE),muteX,headerY,muteW,headerH,TRUE);MoveWindow(GetDlgItem(hwndDlg,IDC_ADV_MIXER_HEADER_SOLO),soloX,headerY,soloW,headerH,TRUE);
+	for(int i=0;i<ADV_MIXER_ROW_COUNT;++i){ShowWindow(advancedMixerLabelWnd[i],SW_HIDE);ShowWindow(advancedMixerSliderWnd[i],SW_HIDE);ShowWindow(advancedMixerEditWnd[i],SW_HIDE);ShowWindow(advancedMixerMuteWnd[i],SW_HIDE);ShowWindow(advancedMixerSoloWnd[i],SW_HIDE);ShowWindow(advancedMixerPanWnd[i],SW_HIDE);ShowWindow(advancedMixerPanTextWnd[i],SW_HIDE);}
+	if(advancedMixerCurrentPage<0||advancedMixerCurrentPage>=ADV_MIXER_PAGE_COUNT)advancedMixerCurrentPage=0;const AdvancedMixerPage* page=&advancedMixerPages[advancedMixerCurrentPage];
+	for(int i=0;i<page->rowCount;++i){int row=page->firstRow+i,y=headerY+headerH+AdvancedMixerDluY(hwndDlg,2)+i*rowStep;
+		MoveWindow(advancedMixerLabelWnd[row],left,y+AdvancedMixerDluY(hwndDlg,2),labelW,labelH,TRUE);MoveWindow(advancedMixerSliderWnd[row],sliderX,y,sliderW,sliderH,TRUE);MoveWindow(advancedMixerEditWnd[row],editX,y,editW,editH,TRUE);
+		if(AdvancedMixerIsStereo()){MoveWindow(advancedMixerPanWnd[row],panX,y,panW,sliderH,TRUE);MoveWindow(advancedMixerPanTextWnd[row],panTextX,y,panTextW,editH,TRUE);ShowWindow(advancedMixerPanWnd[row],SW_SHOW);ShowWindow(advancedMixerPanTextWnd[row],SW_SHOW);}
+		MoveWindow(advancedMixerMuteWnd[row],muteX,y,muteW,editH,TRUE);MoveWindow(advancedMixerSoloWnd[row],soloX,y,soloW,editH,TRUE);
+		ShowWindow(advancedMixerLabelWnd[row],SW_SHOW);ShowWindow(advancedMixerSliderWnd[row],SW_SHOW);ShowWindow(advancedMixerEditWnd[row],SW_SHOW);ShowWindow(advancedMixerMuteWnd[row],SW_SHOW);ShowWindow(advancedMixerSoloWnd[row],SW_SHOW);}
 }
 
 static void AdvancedMixerCreateRows(HWND hwndDlg)
@@ -1267,6 +1198,8 @@ static void AdvancedMixerCreateRows(HWND hwndDlg)
 		advancedMixerEditWnd[i] = NULL;
 		advancedMixerMuteWnd[i] = NULL;
 		advancedMixerSoloWnd[i] = NULL;
+		advancedMixerPanWnd[i] = NULL;
+		advancedMixerPanTextWnd[i] = NULL;
 	}
 
 	if (tab)
@@ -1320,23 +1253,44 @@ static void AdvancedMixerCreateRows(HWND hwndDlg)
 			0, 0, 10, 10, hwndDlg,
 			(HMENU)(INT_PTR)(ADV_MIXER_SOLO_BASE + i), fceu_hInstance, NULL);
 		if (hFont) SendMessage(advancedMixerSoloWnd[i], WM_SETFONT, (WPARAM)hFont, TRUE);
+
+		advancedMixerPanWnd[i] = CreateWindowEx(0, "msctls_trackbar32", "",
+			WS_CHILD | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS, 0,0,10,10, hwndDlg,
+			(HMENU)(INT_PTR)(ADV_MIXER_PAN_BASE + i), fceu_hInstance, NULL);
+		SendMessage(advancedMixerPanWnd[i], TBM_SETRANGE, TRUE, MAKELONG(0,256));
+		SendMessage(advancedMixerPanWnd[i], TBM_SETPAGESIZE, 0, 16);
+		if (hFont) SendMessage(advancedMixerPanWnd[i], WM_SETFONT, (WPARAM)hFont, TRUE);
+		advancedMixerPanTextWnd[i] = CreateWindowEx(WS_EX_CLIENTEDGE, "STATIC", "C",
+			WS_CHILD | SS_CENTER | SS_CENTERIMAGE, 0,0,10,10, hwndDlg,
+			(HMENU)(INT_PTR)(ADV_MIXER_PANTEXT_BASE + i), fceu_hInstance, NULL);
+		if (hFont) SendMessage(advancedMixerPanTextWnd[i], WM_SETFONT, (WPARAM)hFont, TRUE);
 	}
 
 	const int advancedMixerHeaderIds[] = {
 		IDC_ADV_MIXER_HEADER_CHANNEL, IDC_ADV_MIXER_HEADER_VOLUME,
-		IDC_ADV_MIXER_HEADER_MUTE, IDC_ADV_MIXER_HEADER_SOLO
+		IDC_ADV_MIXER_HEADER_PAN, IDC_ADV_MIXER_HEADER_MUTE, IDC_ADV_MIXER_HEADER_SOLO
 	};
-	for (int i = 0; i < 4; ++i)
+	for (int i = 0; i < 5; ++i)
 	{
 		HWND header = GetDlgItem(hwndDlg, advancedMixerHeaderIds[i]);
 		if (header) SetWindowPos(header, HWND_TOP, 0, 0, 0, 0,
 			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 	}
 
-	AdvancedMixerRefreshPresetCombo(hwndDlg, ClampSoundValue(soundAdvPresetSelected, ADV_MIXER_USER_PRESET_COUNT));
+	HWND panLayout = GetDlgItem(hwndDlg, IDC_ADV_MIXER_PAN_LAYOUT_COMBO);
+	if (panLayout) {
+		SendMessage(panLayout, CB_ADDSTRING, 0, (LPARAM)"2A03 Spread");
+		SendMessage(panLayout, CB_ADDSTRING, 0, (LPARAM)"Expansion Spread");
+		SendMessage(panLayout, CB_ADDSTRING, 0, (LPARAM)"Balanced Full Mix");
+		SendMessage(panLayout, CB_SETCURSEL, 2, 0);
+	}
+	SendDlgItemMessage(hwndDlg, IDC_ADV_MIXER_WIDTH_SLIDER, TBM_SETRANGE, TRUE, MAKELONG(0,200));
+	SendDlgItemMessage(hwndDlg, IDC_ADV_MIXER_WIDTH_SLIDER, TBM_SETPAGESIZE, 0, 10);
+	AdvancedMixerRefreshPresetCombo(hwndDlg, ClampSoundValue(*AdvancedMixerPresetSelectedPtr(), ADV_MIXER_USER_PRESET_COUNT));
 	AdvancedMixerUpdatePresetButtons(hwndDlg);
 	AdvancedMixerRefreshAll(hwndDlg);
 	AdvancedMixerLayoutCurrentPage(hwndDlg);
+	AdvancedMixerRefreshModeUI(hwndDlg);
 }
 
 static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -1344,7 +1298,9 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 	switch (uMsg)
 	{
 	case WM_INITDIALOG:
+		hAdvancedMixer = hwndDlg;
 		AdvancedMixerCreateRows(hwndDlg);
+		AdvancedMixerRefreshModeUI(hwndDlg);
 		return TRUE;
 
 	case WM_SIZE:
@@ -1368,14 +1324,11 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 		if ((HWND)lParam)
 		{
 			int id = GetDlgCtrlID((HWND)lParam);
+			if (id == IDC_ADV_MIXER_WIDTH_SLIDER && AdvancedMixerIsStereo()) { soundStereoWidth = (int)SendMessage((HWND)lParam, TBM_GETPOS, 0, 0); AdvancedMixerRefreshWidth(hwndDlg); ApplyAdvancedMixerSettings(); return TRUE; }
 			int row = id - ADV_MIXER_SLIDER_BASE;
-			if (row >= 0 && row < ADV_MIXER_ROW_COUNT)
-			{
-				*advancedMixerRows[row].volume = (int)SendMessage((HWND)lParam, TBM_GETPOS, 0, 0);
-				AdvancedMixerSetEdit(hwndDlg, row);
-				ApplyAdvancedMixerSettings();
-				return TRUE;
-			}
+			if (row >= 0 && row < ADV_MIXER_ROW_COUNT) { *AdvancedMixerVolumePtr(row) = (int)SendMessage((HWND)lParam, TBM_GETPOS, 0, 0); AdvancedMixerSetEdit(hwndDlg,row); ApplyAdvancedMixerSettings(); return TRUE; }
+			row = id - ADV_MIXER_PAN_BASE;
+			if (AdvancedMixerIsStereo() && row >= 0 && row < ADV_MIXER_ROW_COUNT) { soundStereoPan[row] = (int)SendMessage((HWND)lParam, TBM_GETPOS, 0, 0); AdvancedMixerSetPanText(hwndDlg,row); ApplyAdvancedMixerSettings(); return TRUE; }
 		}
 		break;
 
@@ -1386,12 +1339,25 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 
 			if (id == BTN_CLOSE && code == BN_CLICKED)
 			{
-				EndDialog(hwndDlg, 0);
+				DestroyWindow(hwndDlg);
 				return TRUE;
+			}
+			if (id == IDC_ADV_MIXER_CENTER_ALL && code == BN_CLICKED && AdvancedMixerIsStereo())
+			{
+				AdvancedMixerCenterAllPan(); AdvancedMixerRefreshAll(hwndDlg); ApplyAdvancedMixerSettings(); return TRUE;
+			}
+			if (id == IDC_ADV_MIXER_SWAP_LR && code == BN_CLICKED && AdvancedMixerIsStereo())
+			{
+				AdvancedMixerSwapLR(); AdvancedMixerRefreshAll(hwndDlg); ApplyAdvancedMixerSettings(); return TRUE;
+			}
+			if (id == IDC_ADV_MIXER_PAN_LAYOUT_APPLY && code == BN_CLICKED && AdvancedMixerIsStereo())
+			{
+				int layout=(int)SendDlgItemMessage(hwndDlg,IDC_ADV_MIXER_PAN_LAYOUT_COMBO,CB_GETCURSEL,0,0); if(layout<0)layout=2;
+				AdvancedMixerApplyPanLayout(layout); AdvancedMixerRefreshAll(hwndDlg); ApplyAdvancedMixerSettings(); return TRUE;
 			}
 			if (id == IDC_ADV_MIXER_PRESET_COMBO && code == CBN_SELCHANGE)
 			{
-				soundAdvPresetSelected = AdvancedMixerGetPresetSelection(hwndDlg);
+				*AdvancedMixerPresetSelectedPtr() = AdvancedMixerGetPresetSelection(hwndDlg);
 				AdvancedMixerUpdatePresetButtons(hwndDlg);
 				return TRUE;
 			}
@@ -1400,6 +1366,7 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 				if (AdvancedMixerLoadPreset(hwndDlg, AdvancedMixerGetPresetSelection(hwndDlg)))
 				{
 					AdvancedMixerRefreshAll(hwndDlg);
+					AdvancedMixerRefreshModeUI(hwndDlg);
 					ApplyAdvancedMixerSettings();
 				}
 				return TRUE;
@@ -1431,7 +1398,9 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 			if (id == IDC_ADV_MIXER_RESET && code == BN_CLICKED)
 			{
 				AdvancedMixerResetAll();
+				if (AdvancedMixerIsStereo()) soundStereoWidth = 100;
 				AdvancedMixerRefreshAll(hwndDlg);
+				AdvancedMixerRefreshModeUI(hwndDlg);
 				ApplyAdvancedMixerSettings();
 				return TRUE;
 			}
@@ -1439,7 +1408,7 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 			int row = id - ADV_MIXER_MUTE_BASE;
 			if (row >= 0 && row < ADV_MIXER_ROW_COUNT && code == BN_CLICKED)
 			{
-				*advancedMixerRows[row].muted = (IsDlgButtonChecked(hwndDlg, id) == BST_CHECKED) ? 1 : 0;
+				*AdvancedMixerMutePtr(row) = (IsDlgButtonChecked(hwndDlg, id) == BST_CHECKED) ? 1 : 0;
 				ApplyAdvancedMixerSettings();
 				return TRUE;
 			}
@@ -1447,7 +1416,7 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 			row = id - ADV_MIXER_SOLO_BASE;
 			if (row >= 0 && row < ADV_MIXER_ROW_COUNT && code == BN_CLICKED)
 			{
-				soundAdvSolo[row] = (IsDlgButtonChecked(hwndDlg, id) == BST_CHECKED) ? 1 : 0;
+				*AdvancedMixerSoloPtr(row) = (IsDlgButtonChecked(hwndDlg, id) == BST_CHECKED) ? 1 : 0;
 				AdvancedMixerRefreshSoloStatus(hwndDlg);
 				ApplyAdvancedMixerSettings();
 				return TRUE;
@@ -1461,7 +1430,7 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 				if (ok)
 				{
 					value = ClampSoundValue(value, 256);
-					*advancedMixerRows[row].volume = value;
+					*AdvancedMixerVolumePtr(row) = value;
 					SendDlgItemMessage(hwndDlg, ADV_MIXER_SLIDER_BASE + row, TBM_SETPOS, TRUE, value);
 					ApplyAdvancedMixerSettings();
 				}
@@ -1471,7 +1440,11 @@ static INT_PTR CALLBACK AdvancedMixerDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPa
 		break;
 
 	case WM_CLOSE:
-		EndDialog(hwndDlg, 0);
+		DestroyWindow(hwndDlg);
+		return TRUE;
+
+	case WM_DESTROY:
+		if (hAdvancedMixer == hwndDlg) hAdvancedMixer = 0;
 		return TRUE;
 	}
 	return FALSE;
@@ -1482,6 +1455,7 @@ HWND uug = 0;
 static void UpdateSD(HWND hwndDlg)
 {
 	int t;
+	if (hAdvancedMixer) AdvancedMixerRefreshModeUI(hAdvancedMixer);
 
 	CheckDlgButton(hwndDlg, CHECK_SOUND_ENABLED, soundo ? BST_CHECKED : BST_UNCHECKED);
 	// The option formerly flagged by SO_SECONDARY can no longer be disabled.
@@ -1506,6 +1480,7 @@ static void UpdateSD(HWND hwndDlg)
 	if (soundoptions & SO_FORCE8BIT) t = 1;
 	SendDlgItemMessage(hwndDlg, COMBO_SOUND_8BIT, CB_SETCURSEL, t, (LPARAM)(LPSTR)0);
 
+	SendDlgItemMessage(hwndDlg, IDC_SOUND_MIXER_MODE, CB_SETCURSEL, soundMixerMode ? 1 : 0, 0);
 	if (!soundo)
 	{
 		EnableWindow(GetDlgItem(hwndDlg, CHECK_SOUND_NOTRESETPHASE), FALSE);
@@ -1714,6 +1689,9 @@ INT_PTR CALLBACK SoundConCallB(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lP
 		SendDlgItemMessage(hwndDlg, COMBO_SOUND_8BIT, CB_ADDSTRING, 0, (LPARAM)(LPSTR)"16-Bit");
 		SendDlgItemMessage(hwndDlg, COMBO_SOUND_8BIT, CB_ADDSTRING, 0, (LPARAM)(LPSTR)"8-Bit");
 
+		SendDlgItemMessage(hwndDlg, IDC_SOUND_MIXER_MODE, CB_ADDSTRING, 0, (LPARAM)(LPSTR)"Original FCEUX Mono");
+		SendDlgItemMessage(hwndDlg, IDC_SOUND_MIXER_MODE, CB_ADDSTRING, 0, (LPARAM)(LPSTR)"Stereo / Pan Mixer");
+
 		UpdateSD(hwndDlg);
 		break;
 	case WM_VSCROLL:
@@ -1800,6 +1778,32 @@ INT_PTR CALLBACK SoundConCallB(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lP
 				}
 			}
 			break;
+
+			case IDC_SOUND_MIXER_MODE:
+			{
+				int newMode = (int)SendDlgItemMessage(hwndDlg, IDC_SOUND_MIXER_MODE, CB_GETCURSEL, 0, 0);
+				newMode = newMode == 1 ? 1 : 0;
+				if (newMode != soundMixerMode) {
+					if (FCEUI_WaveRecordRunning() || FCEUI_AviIsRecording()) {
+						MessageBox(hwndDlg, "Stop WAV/AVI recording before changing the mixer mode.", "Mixer Mode", MB_OK | MB_ICONINFORMATION);
+						SendDlgItemMessage(hwndDlg, IDC_SOUND_MIXER_MODE, CB_SETCURSEL, soundMixerMode ? 1 : 0, 0);
+						break;
+					}
+					soundMixerMode = newMode;
+					ApplyAdvancedMixerSettings();
+					if (soundo) { TrashSoundNow(); soundo = InitSound(); }
+					UpdateSD(hwndDlg);
+					if (hAdvancedMixer)
+					{
+						AdvancedMixerRefreshPresetCombo(hAdvancedMixer, ClampSoundValue(*AdvancedMixerPresetSelectedPtr(), ADV_MIXER_USER_PRESET_COUNT));
+						AdvancedMixerUpdatePresetButtons(hAdvancedMixer);
+						AdvancedMixerRefreshAll(hAdvancedMixer);
+						AdvancedMixerRefreshModeUI(hAdvancedMixer);
+						AdvancedMixerLayoutCurrentPage(hAdvancedMixer);
+					}
+				}
+			}
+			break;
 			}
 			break;
 
@@ -1863,9 +1867,14 @@ INT_PTR CALLBACK SoundConCallB(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lP
 				UpdateSD(hwndDlg);
 				break;
 			case IDC_SOUND_ADVANCED_MIXER:
-				DialogBox(fceu_hInstance, "ADVANCEDMIXER", hwndDlg, AdvancedMixerDlgProc);
-				UpdateAPUVolumeTrackbars(hwndDlg);
-				UpdateSoundVolumeEditBoxes(hwndDlg);
+				if (!hAdvancedMixer)
+					hAdvancedMixer = CreateDialog(fceu_hInstance, "ADVANCEDMIXER", hAppWnd, AdvancedMixerDlgProc);
+				else
+				{
+					ShowWindow(hAdvancedMixer, SW_SHOWNORMAL);
+					SetForegroundWindow(hAdvancedMixer);
+					SetFocus(hAdvancedMixer);
+				}
 				ApplyAdvancedMixerSettings();
 				break;
 			case IDC_SOUND_RESTOREAPUDEFAULTVOL:
@@ -1877,6 +1886,7 @@ INT_PTR CALLBACK SoundConCallB(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lP
 				soundNoisevol = 256;
 				soundPCMvol = 256;
 				AdvancedMixerResetAPU();
+				if (hAdvancedMixer) { AdvancedMixerRefreshAll(hAdvancedMixer); AdvancedMixerRefreshModeUI(hAdvancedMixer); }
 				//Update APU trackbars and edit boxes
 				UpdateAPUVolumeTrackbars(hwndDlg);
 				UpdateSoundVolumeEditBoxes(hwndDlg);
@@ -1894,6 +1904,7 @@ INT_PTR CALLBACK SoundConCallB(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lP
 				soundN163vol = 256;
 				soundS5Bvol = 256;
 				AdvancedMixerResetExpansion();
+				if (hAdvancedMixer) { AdvancedMixerRefreshAll(hAdvancedMixer); AdvancedMixerRefreshModeUI(hAdvancedMixer); }
 				//Update expansion chip trackbars and edit boxes
 				UpdateExpansionVolumeTrackbars(hwndDlg);
 				UpdateSoundVolumeEditBoxes(hwndDlg);

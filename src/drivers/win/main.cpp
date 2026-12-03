@@ -465,10 +465,20 @@ int BlockingCheck()
 			if (!handled && uug && IsChild(uug, msg.hwnd))
 				handled = IsDialogMessage(uug, &msg);
 
+			// Advanced Mixer (modeless so emulation/audio continues while tuning)
+			extern HWND hAdvancedMixer;
+			if (!handled && hAdvancedMixer && (msg.hwnd == hAdvancedMixer || IsChild(hAdvancedMixer, msg.hwnd)))
+				handled = IsDialogMessage(hAdvancedMixer, &msg);
+
 			// Palette Config
 			extern HWND hWndPal;
-			if (!handled && hWndPal && IsChild(hWndPal, msg.hwnd))
+			if (!handled && hWndPal && (msg.hwnd == hWndPal || IsChild(hWndPal, msg.hwnd)))
 				handled = IsDialogMessage(hWndPal, &msg);
+
+			// Palette Editor (modeless so game keeps running for live colour preview)
+			extern HWND hWndPaletteEditor;
+			if (!handled && hWndPaletteEditor && (msg.hwnd == hWndPaletteEditor || IsChild(hWndPaletteEditor, msg.hwnd)))
+				handled = IsDialogMessage(hWndPaletteEditor, &msg);
 
 			// Code/Data Logger
 			if (!handled && hCDLogger && IsChild(hCDLogger, msg.hwnd))

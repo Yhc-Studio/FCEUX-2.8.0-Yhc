@@ -657,6 +657,8 @@ bool FCEUI_Initialize() {
 	FSettings.MMC5Volume = 256;       //0-256 scale (256 is max volume)
 	FSettings.N163Volume = 256;       //0-256 scale (256 is max volume)
 	FSettings.S5BVolume = 256;        //0-256 scale (256 is max volume)
+	FSettings.StereoMixer = 0;
+	for (int i = 0; i < 29; ++i) FSettings.StereoPan[i] = 128;
 	for (int i = 0; i < 3; ++i) FSettings.VRC6ChannelVolume[i] = 256;
 	for (int i = 0; i < 6; ++i) FSettings.VRC7ChannelVolume[i] = 256;
 	FSettings.FDSChannelVolume = 256;
@@ -904,7 +906,7 @@ void FCEUI_Emulate(uint8** pXBuf, int32** SoundBuf, int32* SoundBufSize, int ski
 		*SoundBufSize = 0;
 	}
 	else {
-		*SoundBuf = WaveFinal;
+		GetSoundBuffer(SoundBuf);
 		*SoundBufSize = ssize;
 	}
 

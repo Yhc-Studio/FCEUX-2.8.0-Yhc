@@ -147,6 +147,7 @@ const char *FCEUI_GetBaseDirectory(void);
 
 bool FCEUI_GetUserPaletteAvail(void);
 void FCEUI_SetUserPalette(uint8 *pal, int nEntries);
+void FCEUI_GetDefaultPaletteRGB(uint8 *out64x3);
 
 //Sets up sound code to render sound at the specified rate, in samples
 //per second.  Only sample rates of 44100, 48000, and 96000 are currently supported.

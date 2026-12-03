@@ -198,15 +198,19 @@ static INLINE void DoSQV(int x) {
 
 	if (vpsg1[(x << 2) | 0x2] & 0x80) {
 		if (vpsg1[x << 2] & 0x80) {
-			for (V = start; V < end; V++)
+			for (V = start; V < end; V++) {
 				Wave[V >> 4] += amp;
+				FCEU_StereoTapLQ(5 + x, V >> 4, amp);
+			}
 		}
 		else {
 			int32 thresh = (vpsg1[x << 2] >> 4) & 7;
 			int32 freq = ((vpsg1[(x << 2) | 0x1] | ((vpsg1[(x << 2) | 0x2] & 15) << 8)) + 1) << 17;
 			for (V = start; V < end; V++) {
-				if (dcount[x] > thresh)
+				if (dcount[x] > thresh) {
 					Wave[V >> 4] += amp;
+					FCEU_StereoTapLQ(5 + x, V >> 4, amp);
+				}
 				vcount[x] -= nesincsize;
 				while (vcount[x] <= 0) {
 					vcount[x] += freq;
@@ -262,6 +266,7 @@ static void DoSawV(void) {
 				duff = VRC6ApplyVolume((((phaseacc >> 3) & 0x1f) << 4) * 6 / 8, 2);
 			}
 			Wave[V >> 4] += duff;
+			FCEU_StereoTapLQ(7, V >> 4, (int32)duff);
 		}
 	}
 }
@@ -272,14 +277,18 @@ static INLINE void DoSQVHQ(int x) {
 
 	if (vpsg1[(x << 2) | 0x2] & 0x80) {
 		if (vpsg1[x << 2] & 0x80) {
-			for (V = cvbc[x]; V < (int)SOUNDTS; V++)
+			for (V = cvbc[x]; V < (int)SOUNDTS; V++) {
 				WaveHi[V] += amp;
+				FCEU_StereoTapHQ(5 + x, V, amp);
+			}
 		}
 		else {
 			int32 thresh = (vpsg1[x << 2] >> 4) & 7;
 			for (V = cvbc[x]; V < (int)SOUNDTS; V++) {
-				if (dcount[x] > thresh)
+				if (dcount[x] > thresh) {
 					WaveHi[V] += amp;
+					FCEU_StereoTapHQ(5 + x, V, amp);
+				}
 				vcount[x]--;
 				if (vcount[x] <= 0) {
 					vcount[x] = (vpsg1[(x << 2) | 0x1] | ((vpsg1[(x << 2) | 0x2] & 15) << 8)) + 1;
@@ -306,7 +315,9 @@ static void DoSawVHQ(void) {
 
 	if (vpsg2[2] & 0x80) {
 		for (V = cvbc[2]; V < (int)SOUNDTS; V++) {
-			WaveHi[V] += VRC6ApplyVolume((((phaseacc >> 3) & 0x1f) << 8) * 6 / 8, 2);
+			const int32 sample = VRC6ApplyVolume((((phaseacc >> 3) & 0x1f) << 8) * 6 / 8, 2);
+			WaveHi[V] += sample;
+			FCEU_StereoTapHQ(7, V, sample);
 			vcount[2]--;
 			if (vcount[2] <= 0) {
 				vcount[2] = (vpsg2[1] + ((vpsg2[2] & 15) << 8) + 1) << 1;

@@ -91,6 +91,11 @@ static INLINE void VRC7ASIC_ApplyAdvancedChannelVolumes(int includeMaster)
  */
 static int VRC7ASIC_NSFMode = 0;
 
+static INLINE void VRC7ASIC_GetStereoPan(int32 pan[6])
+{
+	for (int i = 0; i < 6; ++i) pan[i] = FCEU_StereoGetPan(12 + i);
+}
+
 static INLINE int32 VRC7ASIC_ClampVolume(int32 v)
 {
 	if (v < 0) return 0;
@@ -139,27 +144,53 @@ static void VRC7ASIC_FillScaled(int32* dst, int count, int quality)
 	VRC7ASIC_CurrentVolume = targetVolume;
 }
 
+static void VRC7ASIC_FillScaledStereo(int32* dst, int32* deltaL, int32* deltaR, int count, int quality)
+{
+	int done = 0;
+	int32 targetVolume = VRC7ASIC_ClampVolume(FSettings.VRC7Volume);
+	int32 startVolume;
+	int32 pan[6]; VRC7ASIC_GetStereoPan(pan);
+	if (!dst || !VRC7ASIC_OpLL || count <= 0) return;
+	if (VRC7ASIC_CurrentVolume < 0) VRC7ASIC_CurrentVolume = targetVolume;
+	startVolume = VRC7ASIC_CurrentVolume;
+	while (done < count) {
+		int todo = count - done; if (todo > VRC7_MIXBUF_SIZE) todo = VRC7_MIXBUF_SIZE;
+		memset(VRC7ASIC_MixBuf, 0, sizeof(int32) * todo);
+		int32 tmpL[VRC7_MIXBUF_SIZE] = {0};
+		int32 tmpR[VRC7_MIXBUF_SIZE] = {0};
+		VRC7ASIC_ApplyAdvancedChannelVolumes(0);
+		OPLL_fillbufStereo(VRC7ASIC_OpLL, VRC7ASIC_MixBuf, tmpL, tmpR, todo, quality, pan);
+		for (int i = 0; i < todo; ++i) {
+			int sampleIndex = done + i + 1;
+			int32 vol = startVolume;
+			if (targetVolume != startVolume) vol = startVolume + (int32)(((int64)(targetVolume - startVolume) * sampleIndex) / count);
+			dst[done+i] += (int32)(((int64)VRC7ASIC_MixBuf[i] * vol) >> 8);
+			if (deltaL) deltaL[done+i] += (int32)(((int64)tmpL[i] * vol) >> 8);
+			if (deltaR) deltaR[done+i] += (int32)(((int64)tmpR[i] * vol) >> 8);
+		}
+		done += todo;
+	}
+	VRC7ASIC_CurrentVolume = targetVolume;
+}
+
 void VRC7ASIC_DoSound(void) {
 	int32 z, a;
-	if (FSettings.soundq >= 1)
-		return;
-	z = ((SOUNDTS << 16) / soundtsinc) >> 4;
-	a = z - VRC7ASIC_dwave;
-
-	if (VRC7ASIC_OpLL && a)
-	{
-		/*
-		 * Mapper85/VRC7 cartridge path:
-		 * keep the exact legacy OPLL_fillbuf() call style.  This avoids the
-		 * one-frame skip/jump that can be heard in Lagrange Point's short menu
-		 * confirmation SFX when the NSF additive/scaled path is used for carts.
-		 */
-		if (!VRC7ASIC_NSFMode) {
-			VRC7ASIC_ApplyAdvancedChannelVolumes(1);
-			OPLL_fillbuf(VRC7ASIC_OpLL, &Wave[VRC7ASIC_dwave], a, 1);
-		}
-		else
-			VRC7ASIC_FillScaled(&Wave[VRC7ASIC_dwave], a, 1);
+	if (FSettings.soundq >= 1) return;
+	z = ((SOUNDTS << 16) / soundtsinc) >> 4; a = z - VRC7ASIC_dwave;
+	if (VRC7ASIC_OpLL && a) {
+		if (FCEU_StereoMixerEnabled()) {
+			int32 pan[6]; VRC7ASIC_GetStereoPan(pan);
+			int32 dl[VRC7_MIXBUF_SIZE] = {0}, dr[VRC7_MIXBUF_SIZE] = {0};
+			if (!VRC7ASIC_NSFMode) {
+				VRC7ASIC_ApplyAdvancedChannelVolumes(1);
+				OPLL_fillbufStereo(VRC7ASIC_OpLL, &Wave[VRC7ASIC_dwave], dl, dr, a, 1, pan);
+			} else {
+				int32 mono[VRC7_MIXBUF_SIZE] = {0}; VRC7ASIC_FillScaledStereo(mono, dl, dr, a, 1);
+				for (int i=0;i<a;++i) Wave[VRC7ASIC_dwave+i] += mono[i];
+			}
+			for (int i=0;i<a;++i) FCEU_StereoAddDeltaLQ(VRC7ASIC_dwave+i,dl[i],dr[i]);
+		} else if (!VRC7ASIC_NSFMode) { VRC7ASIC_ApplyAdvancedChannelVolumes(1); OPLL_fillbuf(VRC7ASIC_OpLL,&Wave[VRC7ASIC_dwave],a,1); }
+		else VRC7ASIC_FillScaled(&Wave[VRC7ASIC_dwave],a,1);
 	}
 	VRC7ASIC_dwave += a;
 }
@@ -176,18 +207,24 @@ void VRC7ASIC_UpdateNeo(int32* Wave, int Count) {
 	}
 }
 
+void VRC7ASIC_UpdateNeoStereo(int32* Wave, int32* DeltaL, int32* DeltaR, int Count) {
+	if (VRC7ASIC_OpLL && Count) {
+		if (!VRC7ASIC_NSFMode) { int32 pan[6]; VRC7ASIC_GetStereoPan(pan); VRC7ASIC_ApplyAdvancedChannelVolumes(1); OPLL_fillbufStereo(VRC7ASIC_OpLL,Wave,DeltaL,DeltaR,Count,4,pan); }
+		else VRC7ASIC_FillScaledStereo(Wave,DeltaL,DeltaR,Count,4);
+	}
+}
+
 void VRC7ASIC_Update(int Count) {
-	int32 z, a;
-	z = ((SOUNDTS << 16) / soundtsinc) >> 4;
-	a = z - VRC7ASIC_dwave;
-	if (VRC7ASIC_OpLL && a)
-	{
-		if (!VRC7ASIC_NSFMode) {
-			VRC7ASIC_ApplyAdvancedChannelVolumes(1);
-			OPLL_fillbuf(VRC7ASIC_OpLL, &Wave[VRC7ASIC_dwave], a, 1);
-		}
-		else
-			VRC7ASIC_FillScaled(&Wave[VRC7ASIC_dwave], a, 1);
+	int32 z = ((SOUNDTS << 16) / soundtsinc) >> 4;
+	int32 a = z - VRC7ASIC_dwave;
+	if (VRC7ASIC_OpLL && a) {
+		if (FCEU_StereoMixerEnabled()) {
+			int32 pan[6]; VRC7ASIC_GetStereoPan(pan); int32 dl[VRC7_MIXBUF_SIZE]={0}, dr[VRC7_MIXBUF_SIZE]={0};
+			if (!VRC7ASIC_NSFMode) { VRC7ASIC_ApplyAdvancedChannelVolumes(1); OPLL_fillbufStereo(VRC7ASIC_OpLL,&Wave[VRC7ASIC_dwave],dl,dr,a,1,pan); }
+			else { int32 mono[VRC7_MIXBUF_SIZE]={0}; VRC7ASIC_FillScaledStereo(mono,dl,dr,a,1); for(int i=0;i<a;++i) Wave[VRC7ASIC_dwave+i]+=mono[i]; }
+			for(int i=0;i<a;++i) FCEU_StereoAddDeltaLQ(VRC7ASIC_dwave+i,dl[i],dr[i]);
+		} else if (!VRC7ASIC_NSFMode) { VRC7ASIC_ApplyAdvancedChannelVolumes(1); OPLL_fillbuf(VRC7ASIC_OpLL,&Wave[VRC7ASIC_dwave],a,1); }
+		else VRC7ASIC_FillScaled(&Wave[VRC7ASIC_dwave],a,1);
 	}
 	VRC7ASIC_dwave = 0;
 }
@@ -223,6 +260,7 @@ static void VRC7ASIC_ESI(void) {
 static void VRC7ASIC_DetachSound(void) {
     if (GameExpSound.Fill == VRC7ASIC_Update) GameExpSound.Fill = NULL;
     if (GameExpSound.NeoFill == VRC7ASIC_UpdateNeo) GameExpSound.NeoFill = NULL;
+    if (GameExpSound.NeoFillStereo == VRC7ASIC_UpdateNeoStereo) GameExpSound.NeoFillStereo = NULL;
     if (GameExpSound.RChange == VRC7ASIC_RateChange) GameExpSound.RChange = NULL;
     if (GameExpSound.Kill == VRC7ASIC_Kill) GameExpSound.Kill = NULL;
 }
@@ -231,6 +269,7 @@ static void VRC7ASIC_ActivateSound(void) {
     VRC7ASIC_ESI();
     GameExpSound.Fill = VRC7ASIC_Update;
     GameExpSound.NeoFill = VRC7ASIC_UpdateNeo;
+    GameExpSound.NeoFillStereo = VRC7ASIC_UpdateNeoStereo;
 }
 static void VRC7ASIC_ResetSound(void) {
     VRC7ASIC_index = 0; VRC7ASIC_dwave = 0;
