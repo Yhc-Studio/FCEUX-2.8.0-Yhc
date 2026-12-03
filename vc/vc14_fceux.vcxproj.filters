@@ -52,6 +52,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\src\asm.cpp" />
+    <ClCompile Include="..\src\dipswitch.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\boards\01-222.cpp">
       <Filter>boards</Filter>
     </ClCompile>
@@ -2505,6 +2508,9 @@
       <Filter>include files</Filter>
     </ClInclude>
     <ClInclude Include="..\src\palette.h">
+      <Filter>include files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\dipswitch.h">
       <Filter>include files</Filter>
     </ClInclude>
     <ClInclude Include="..\src\ppu.h">

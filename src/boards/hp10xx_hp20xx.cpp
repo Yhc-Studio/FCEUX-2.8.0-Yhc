@@ -138,6 +138,11 @@ static DECLFW(BMCHPxxWrite) {
 	}
 }
 
+static void BMCHPxxDipSync(void) {
+	FixMMC3PRG(MMC3_cmd);
+	FixMMC3CHR(MMC3_cmd);
+}
+
 static DECLFR(BMCHPxxRead) {
 	return dipswitch;
 }
@@ -171,6 +176,7 @@ void BMCHPxx_Init(CartInfo* info) {
 	mwrap = BMCHPxxMW;
 	info->Power = BMCHPxxPower;
 	info->Reset = BMCHPxxReset;
+	FCEU_DIP_RegisterLegacyUInt32("BMC HP10xx/HP20xx", &dipswitch, 0x0F, BMCHPxxDipSync);
 	AddExState(EXPREGS, 8, 0, "EXPR");
 	AddExState(&unromchr, 1, 0, "UCHR");
 	AddExState(&dipswitch, 1, 0, "DPSW");

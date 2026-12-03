@@ -82,6 +82,7 @@ void Mapper447_Init(CartInfo* info) {
 	WRAM_init(info, 2);
 	info->Power = power;
 	info->Reset = reset;
+	FCEU_DIP_RegisterLegacyByte("Mapper 447", &pad, 0x03, NULL);
 	AddExState(&reg, 1, 0, "EXPR");
 	if (submapper == 0) AddExState(&pad, 1, 0, "DIPS");
 }

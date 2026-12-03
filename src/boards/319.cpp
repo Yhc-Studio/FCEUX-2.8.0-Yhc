@@ -70,7 +70,17 @@ static void StateRestore(int version) {
 	Sync();
 }
 
+static uint32 M319DipGet(void) {
+	return (uint32)(hrd_flag & 1) << 2;
+}
+
+static void M319DipSet(uint32 value) {
+	hrd_flag = (value & 0x04) ? 1 : 0;
+	Sync();
+}
+
 void Mapper319_Init(CartInfo *info) {
+	FCEU_DIP_RegisterAdapterNormalized("Mapper 319 / HP-898F", M319DipGet, M319DipSet, NULL);
 	info->Power = M319Power;
 	info->Reset = M319Reset;
 	GameStateRestore = StateRestore;

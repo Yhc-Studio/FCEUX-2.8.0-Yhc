@@ -410,6 +410,27 @@ BEGIN
 END
 
 
+DIPSWITCHCONFIG DIALOGEX 0, 0, 350, 360
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "DIP Switch Settings"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT           "Enable lock:",IDC_DIP_ENABLE_STATUS,12,10,326,12
+    LTEXT           "Game:",IDC_DIP_GAME_NAME,12,25,326,12
+    LTEXT           "PRG CRC32:",IDC_DIP_CRC,12,40,326,12
+    LTEXT           "Mapper adapter:",IDC_DIP_ADAPTER,12,55,326,12
+    LTEXT           "Raw Value:",-1,12,73,48,12
+    EDITTEXT        IDC_DIP_RAW_VALUE,62,70,74,14,ES_AUTOHSCROLL
+    LTEXT           "Current:",IDC_DIP_CURRENT_VALUE,144,73,112,12
+    PUSHBUTTON      "Restore Default",IDC_DIP_RESTORE_DEFAULT,264,69,74,16
+    LTEXT           "Database settings",-1,12,89,120,10
+    LTEXT           "",IDC_DIP_NOTE,12,306,326,28,SS_LEFT
+    PUSHBUTTON      "Apply",IDC_DIP_APPLY,104,306,50,18
+    PUSHBUTTON      "Apply + Reset",IDC_DIP_APPLY_RESET,158,306,68,18
+    DEFPUSHBUTTON   "OK",IDOK,232,334,48,18
+    PUSHBUTTON      "Close",IDCANCEL,284,334,54,18
+END
+
 PALETTEEDITOR DIALOGEX 0, 0, 640, 435
 STYLE DS_SETFONT | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Palette Editor"
@@ -2654,7 +2675,9 @@ BEGIN
             MENUITEM "Compress Savestates",         ID_ENABLE_COMPRESSSAVESTATES
             MENUITEM "&Game Genie ROM",             MENU_GAME_GENIE
             MENUITEM "Auto-resume old play session", ID_ENABLE_AUTORESUME
+            MENUITEM "&DIP Switch",                  ID_ENABLE_DIPSWITCH
         END
+        MENUITEM "DIP Switch Settings...",       ID_CONFIG_DIPSWITCH_SETTINGS
         POPUP "&Display"
         BEGIN
             POPUP "&Input Display"

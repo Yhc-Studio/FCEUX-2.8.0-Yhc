@@ -447,6 +447,7 @@ void JYASIC_init(CartInfo *info)
 	GameHBIRQHook2 = ppuScanline;
 	AddExState(JYASIC_stateRegs, ~0, 0, 0);
 	GameStateRestore = JYASIC_restore;
+	FCEU_DIP_RegisterLegacyByte("JY ASIC", &dipSwitch, 0xC0, NULL);
 
 	/* WRAM is present only in iNES mapper 35, or in mappers with numbers above 255 that require NES 2.0, which explicitly denotes WRAM size */
 	if (info->ines2)

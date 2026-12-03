@@ -70,6 +70,7 @@ extern "C" { FILE __iob_func[3] = { *stdin,*stdout,*stderr }; }
 #include "replay.h"
 #include "palette.h" //For the SetPalette function
 #include "main.h"
+#include "../../dipswitch.h"
 #include "args.h"
 #include "config.h"
 #include "sound.h"
@@ -807,6 +808,7 @@ int main(int argc, char* argv[])
 
 	// Get the base directory
 	GetBaseDirectory();
+	FCEU_DIP_SetDatabasePath((BaseDirectory + "\\dip.cfg").c_str());
 
 	// load fceux.cfg
 	sprintf(TempArray, "%s\\%s", BaseDirectory.c_str(), cfgFile.c_str());

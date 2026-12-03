@@ -120,6 +120,7 @@ static void Mapper445_reset(void) {
 }
 
 void Mapper445_Init(CartInfo* info) {
+	FCEU_DIP_RegisterLegacyByte("Mapper 445", &dip, 0xC0, sync);
 	Latch_addExState();
 	MMC3_addExState();
 	VRC24_addExState();

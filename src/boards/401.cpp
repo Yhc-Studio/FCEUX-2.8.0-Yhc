@@ -52,6 +52,11 @@ static DECLFR(M401Read) {
 	return CartBR(A);
 }
 
+static void M401DipSync(void) {
+	FixMMC3PRG(MMC3_cmd);
+	FixMMC3CHR(MMC3_cmd);
+}
+
 static DECLFW(M401Write) {
 	/* FCEU_printf("Wr A:%04x V:%02x index:%d\n", A, V, EXPREGS[4]); */
 	if (!(EXPREGS[3] & 0x40)) {
@@ -92,6 +97,7 @@ void Mapper401_Init(CartInfo *info) {
 	pwrap = M401PW;
 	info->Power = M401Power;
 	info->Reset = M401Reset;
+	FCEU_DIP_RegisterLegacyByte("Mapper 401", &dipswitch, 0x07, M401DipSync);
 	AddExState(EXPREGS, 5, 0, "EXPR");
 	AddExState(&dipswitch, 1, 0, "DPSW");
 }

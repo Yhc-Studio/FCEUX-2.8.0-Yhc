@@ -27,6 +27,7 @@
 #include "../../state.h"
 #include "../../cheat.h" //adelikat: For FCEU_LoadGameCheats()
 #include "../../version.h"
+#include "../../dipswitch.h"
 #include "../../video.h" //adelikat: For ScreenshotAs Get/Set functions
 #include "../../debugsymboltable.h"
 #include "window.h"
@@ -66,6 +67,7 @@
 #include "timing.h"
 #include "palette.h"
 #include "directories.h"
+#include "dipswitchwin.h"
 #include "gui.h"
 #include "help.h"
 #include "movie.h"
@@ -455,6 +457,8 @@ void UpdateCheckedMenuItems()
 	CheckMenuItem(fceumenu, ID_ENABLE_BACKUPSAVESTATES, backupSavestates ? MF_CHECKED : MF_UNCHECKED);
 	CheckMenuItem(fceumenu, ID_ENABLE_COMPRESSSAVESTATES, compressSavestates ? MF_CHECKED : MF_UNCHECKED);
 	CheckMenuItem(fceumenu, ID_ENABLE_AUTORESUME, AutoResumePlay ? MF_CHECKED : MF_UNCHECKED);
+	CheckMenuItem(fceumenu, ID_ENABLE_DIPSWITCH, FCEU_DIP_IsEnabled() ? MF_CHECKED : MF_UNCHECKED);
+	EnableMenuItem(fceumenu, ID_CONFIG_DIPSWITCH_SETTINGS, MF_BYCOMMAND | (GameInfo ? MF_ENABLED : MF_GRAYED));
 
 	//Config - Display SubMenu
 	CheckMenuItem(fceumenu, MENU_DISPLAY_LAGCOUNTER, lagCounterDisplay ? MF_CHECKED : MF_UNCHECKED);
@@ -2127,6 +2131,15 @@ LRESULT FAR PASCAL AppWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 				break;
 			case ID_ENABLE_AUTORESUME:
 				AutoResumePlay ^= 1;
+				UpdateCheckedMenuItems();
+				break;
+			case ID_ENABLE_DIPSWITCH:
+				FCEU_DIP_SetEnabled(!FCEU_DIP_IsEnabled());
+				UpdateCheckedMenuItems();
+				FCEU_DispMessage("DIP Switch lock %s", 0, FCEU_DIP_IsEnabled() ? "enabled" : "disabled");
+				break;
+			case ID_CONFIG_DIPSWITCH_SETTINGS:
+				OpenDIPSwitchDialog(hWnd);
 				UpdateCheckedMenuItems();
 				break;
 

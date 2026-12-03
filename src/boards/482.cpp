@@ -64,5 +64,6 @@ void Mapper482_Init(CartInfo* info) {
 	Latch_Init(info, Sync, NULL, 0, 0);
 	info->Power = Power;
 	info->Reset = Reset;
+	FCEU_DIP_RegisterLegacyByte("Mapper 482", &dip, 0x07, NULL);
 	AddExState(StateRegs, ~0, 0, NULL);
 }

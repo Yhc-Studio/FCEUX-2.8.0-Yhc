@@ -192,6 +192,11 @@ static DECLFW(BMCFK23CWrite)
 	//printf("%02X %02X %02X %02X\n",EXPREGS[0],EXPREGS[1],EXPREGS[2],EXPREGS[3]);
 }
 
+static void BMCFK23CDipSync(void) {
+	FixMMC3PRG(MMC3_cmd);
+	FixMMC3CHR(MMC3_cmd);
+}
+
 static void BMCFK23CReset(void)
 {
 	//NOT NECESSARY ANYMORE
@@ -251,6 +256,7 @@ void BMCFK23C_Init(CartInfo *info)
 	pwrap=BMCFK23CPW;
 	info->Power=BMCFK23CPower;
 	info->Reset=BMCFK23CReset;
+	FCEU_DIP_RegisterLegacyUInt32("BMC FK23C", &dipswitch, 0x07, BMCFK23CDipSync);
 	AddExState(EXPREGS, 8, 0, "EXPR");
 	AddExState(&unromchr, 1, 0, "UCHR");
 	AddExState(&dipswitch, 1, 0, "DPSW");
@@ -271,6 +277,7 @@ void BMCFK23CA_Init(CartInfo *info)
 	pwrap=BMCFK23CPW;
 	info->Power=BMCFK23CAPower;
 	info->Reset=BMCFK23CReset;
+	FCEU_DIP_RegisterLegacyUInt32("BMC FK23CA", &dipswitch, 0x07, BMCFK23CDipSync);
 	info->Close=BMCFK23CAClose;
 
 	CHRRAMSize=8192;

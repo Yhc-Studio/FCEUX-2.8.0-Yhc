@@ -71,6 +71,7 @@ static void Mapper444_Power(void) {
 }
 
 void Mapper444_Init(CartInfo *info) {
+	FCEU_DIP_RegisterLegacyByte("Mapper 444", &dip, 0x03, NULL);
 	pads = info->submapper; /* UNIF represents submapper 0 */
 	GenMMC3_Init(info, 256, 256, 0, 0);
 	cwrap = Mapper444_CHRWrap;

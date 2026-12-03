@@ -96,5 +96,6 @@ void Mapper380_Init(CartInfo* info)
     info->Power = M380Power;
     info->Reset = M380Reset;
     GameStateRestore = StateRestore;
+    FCEU_DIP_RegisterLegacyByte("Mapper 380", &dipswitch, 0x0F, Sync);
     AddExState(&StateRegs, ~0, 0, 0);
 }

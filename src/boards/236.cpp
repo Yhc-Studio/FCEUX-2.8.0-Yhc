@@ -105,5 +105,6 @@ void Mapper236_Init(CartInfo *info)
 	info->Reset = M236Reset;
 	AddExState(&StateRegs, ~0, 0, 0);
 	GameStateRestore = StateRestore;
+	FCEU_DIP_RegisterLegacyByte("Mapper 236", &dip, 0x0F, NULL);
 	chrramvariant = info->battery_vram_size == 0;
 }

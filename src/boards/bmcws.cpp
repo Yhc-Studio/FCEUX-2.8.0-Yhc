@@ -73,7 +73,17 @@ static void StateRestore(int version) {
 	Sync();
 }
 
+static uint32 BMCWSDipGet(void) {
+	return dipSwitch;
+}
+
+static void BMCWSDipSet(uint32 value) {
+	/* Only 00b, 01b and 10b are valid on this board. */
+	dipSwitch = (uint8)(value % 3);
+}
+
 void BMCWS_Init(CartInfo *info) {
+	FCEU_DIP_RegisterAdapterNormalized("BMC WS", BMCWSDipGet, BMCWSDipSet, Sync);
 	info->Reset = BMCWSReset;
 	info->Power = MBMCWSPower;
 	GameStateRestore = StateRestore;

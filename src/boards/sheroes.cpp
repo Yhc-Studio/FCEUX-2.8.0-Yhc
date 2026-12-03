@@ -66,7 +66,16 @@ static void MSHClose(void) {
 	CHRRAM = NULL;
 }
 
+static uint32 MSHDipGet(void) {
+	return tekker;
+}
+
+static void MSHDipSet(uint32 value) {
+	tekker = value ? 0xFF : 0x00;
+}
+
 void UNLSHeroes_Init(CartInfo *info) {
+	FCEU_DIP_RegisterAdapterNormalized("UNL-SHeroes", MSHDipGet, MSHDipSet, NULL);
 	GenMMC3_Init(info, 256, 512, 0, 0);
 	cwrap = MSHCW;
 	info->Power = MSHPower;

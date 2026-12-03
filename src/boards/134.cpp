@@ -94,6 +94,7 @@ void Mapper134_Init(CartInfo* info) {
 	pwrap = Mapper134_PRGWrap;
 	info->Power = Mapper134_Power;
 	info->Reset = Mapper134_Reset;
+	FCEU_DIP_RegisterLegacyByte("Mapper 134", &dip, 0x0F, NULL);
 	AddExState(EXPREGS, 4, 0, "EXPR");
 	AddExState(&dip, 1, 0, "DIPS");
 }

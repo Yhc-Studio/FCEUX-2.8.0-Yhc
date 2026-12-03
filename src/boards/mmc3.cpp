@@ -586,10 +586,11 @@ static void M45PW(uint32 A, uint8 V) {
 
 	/* Some multicarts select between five different menus by connecting one of the higher address lines to PRG /CE.
 	   The menu code selects between menus by checking which of the higher address lines disables PRG-ROM when set. */
-	if (PRGsize[0] < 0x200000 && EXPREGS[5] == 1 && EXPREGS[1] & 0x80 ||
-		PRGsize[0] < 0x200000 && EXPREGS[5] == 2 && EXPREGS[2] & 0x40 ||
-		PRGsize[0] < 0x100000 && EXPREGS[5] == 3 && EXPREGS[1] & 0x40 ||
-		PRGsize[0] < 0x100000 && EXPREGS[5] == 4 && EXPREGS[2] & 0x20)
+	uint32 dip = (FCEU_DIP_IsEnabled() && FCEU_DIP_IsMatched()) ? FCEU_DIP_GetValue() : EXPREGS[5];
+	if (PRGsize[0] < 0x200000 && dip == 1 && EXPREGS[1] & 0x80 ||
+		PRGsize[0] < 0x200000 && dip == 2 && EXPREGS[2] & 0x40 ||
+		PRGsize[0] < 0x100000 && dip == 3 && EXPREGS[1] & 0x40 ||
+		PRGsize[0] < 0x100000 && dip == 4 && EXPREGS[2] & 0x20)
 		SetReadHandler(0x8000, 0xFFFF, M45ReadOB);
 	else
 		SetReadHandler(0x8000, 0xFFFF, CartBR);
@@ -607,11 +608,23 @@ static DECLFW(M45Write) {
 }
 
 static DECLFR(M45Read) {
+	/* NRS/puNES dip.cfg values are the actual DIP value, not FCEUX's old
+	 * reset-counter heuristic.  Use the database semantics only when a
+	 * database entry is active; otherwise preserve the legacy behavior. */
+	if (FCEU_DIP_IsEnabled() && FCEU_DIP_IsMatched()) {
+		uint32 dip = FCEU_DIP_GetValue();
+		return X.DB | ((~dip & (A & 0x0FFF)) ? 1 : 0);
+	}
 	uint32 addr = 1 << (EXPREGS[5] + 4);
 	if (A & (addr | (addr - 1)))
 		return X.DB | 1;
 	else
 		return X.DB;
+}
+
+static void M45DipSync(void) {
+	FixMMC3PRG(MMC3_cmd);
+	FixMMC3CHR(MMC3_cmd);
 }
 
 static void M45Reset(void) {
@@ -637,6 +650,7 @@ void Mapper45_Init(CartInfo* info) {
 	pwrap = M45PW;
 	info->Reset = M45Reset;
 	info->Power = M45Power;
+	FCEU_DIP_RegisterLegacyByte("Mapper 45", &EXPREGS[5], 0x07, M45DipSync);
 	AddExState(EXPREGS, 5, 0, "EXPR");
 }
 // ---------------------------- Mapper 47 -------------------------------

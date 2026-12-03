@@ -117,6 +117,7 @@ static void BMCD1038Reset(void) {
 }
 
 void BMCD1038_Init(CartInfo *info) {
+	FCEU_DIP_RegisterLegacyByte("BMC D1038", &dipswitch, 0x03, BMCD1038Sync);
 	Latch_Init(info, BMCD1038Sync, BMCD1038Read, 0x0000, 0x8000, 0xFFFF, 0);
 	info->Reset = BMCD1038Reset;
 	AddExState(&dipswitch, 1, 0, "DIPSW");
@@ -305,6 +306,7 @@ static void Mapper200_Reset() {
 
 void Mapper200_Init(CartInfo* info) {
 	submapper = info->submapper;
+	FCEU_DIP_RegisterLegacyByte("Mapper 200", &dipswitch, 0x1F, M200Sync);
 	Latch_Init(info, M200Sync, NULL, 0x0000, 0x8000, 0xFFFF, 0);
 	info->Power = Mapper200_Power;
 	info->Reset = Mapper200_Reset;
@@ -375,6 +377,7 @@ static void Mapper204_Reset() {
 }
 
 void Mapper204_Init(CartInfo* info) {
+	FCEU_DIP_RegisterLegacyByte("Mapper 204", &dipswitch, 0x1F, M204Sync);
 	Latch_Init(info, M204Sync, NULL, 0xFFFF, 0x8000, 0xFFFF, 0);
 	info->Power = Mapper204_Power;
 	info->Reset = Mapper204_Reset;
@@ -516,6 +519,8 @@ static void Mapper227_Reset(void) {
 void Mapper227_Init(CartInfo* info) {
 	dipswitch = 0;
 	submapper = info->submapper;
+	if (submapper == 1)
+		FCEU_DIP_RegisterLegacyByte("Mapper 227 (submapper 1)", &dipswitch, 0x0F, M227Sync);
 	Latch_Init(info, M227Sync, M227Read, 0x0000, 0x8000, 0xFFFF, info->ines2 && (info->PRGRamSize || info->PRGRamSaveSize) || info->battery);
 	info->Reset = Mapper227_Reset;
 	AddExState(&dipswitch, 1, 0, "DIPSW");
@@ -752,6 +757,7 @@ static void M288Reset(void) {
 
 void Mapper288_Init(CartInfo* info) {
 	dipswitch = 0;
+	FCEU_DIP_RegisterLegacyByte("Mapper 288", &dipswitch, 0x0F, M288Sync);
 	Latch_Init(info, M288Sync, M288Read, 0x0000, 0x8000, 0xFFFF, 0);
 	info->Reset = M288Reset;
 	AddExState(&dipswitch, 1, 0, "DIPSW");
@@ -862,6 +868,7 @@ void Mapper435_Reset() {
 
 void Mapper435_Init(CartInfo* info) {
 	submapper = info->submapper;
+	FCEU_DIP_RegisterLegacyByte("Mapper 435", &dipswitch, 0x01, M435Sync);
 	Latch_Init(info, M435Sync, NULL, 0x0000, 0x8000, 0xFFFF, 1);
 	info->Power = Mapper435_Power;
 	info->Reset = Mapper435_Reset;
@@ -1065,6 +1072,7 @@ static void M488Reset(void) {
 
 void Mapper488_Init(CartInfo* info) {
 	dipswitch = 0;
+	FCEU_DIP_RegisterLegacyByte("Mapper 488", &dipswitch, 0x0F, M488Sync);
 	Latch_Init(info, M488Sync, M488Read, 0x0000, 0x8000, 0xFFFF, 0);
 	info->Reset = M488Reset;
 	AddExState(&dipswitch, 1, 0, "DIPSW");

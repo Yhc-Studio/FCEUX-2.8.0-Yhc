@@ -70,6 +70,7 @@ static void Mapper443_Power(void) {
 }
 
 void Mapper443_Init(CartInfo *info) {
+	FCEU_DIP_RegisterLegacyByte("Mapper 443", &dip, 0x0F, NULL);
 	GenMMC3_Init(info, 256, 256, 0, 0);
 	cwrap = Mapper443_CHRWrap;
 	pwrap = Mapper443_PRGWrap;

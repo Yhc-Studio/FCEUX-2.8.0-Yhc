@@ -102,6 +102,7 @@ static void M411Power(void) {
 
 void Mapper411_Init(CartInfo* info) {
 	submapper = info->submapper;
+	FCEU_DIP_RegisterLegacyByte("Mapper 411", &EXPREGS[2], 0xFF, NULL);
 	GenMMC3_Init(info, 256, 256, 0, 0);
 	pwrap = M411PW;
 	cwrap = M411CW;

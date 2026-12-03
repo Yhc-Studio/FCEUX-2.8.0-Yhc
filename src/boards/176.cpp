@@ -472,6 +472,29 @@ static void StateRestore(int version)
 	Sync();
 }
 
+static uint32 M176DipGet(void) {
+	return 0x10u << (dipswitch & 7);
+}
+
+static void M176DipSet(uint32 value) {
+	/* NRS dip.cfg stores the address-line mask (0x10,0x20,...), while
+	 * legacy FCEUX stores an index 0..7. Accept both forms. */
+	if (value <= 7) {
+		dipswitch = (uint8)(value & 7);
+		return;
+	}
+	for (uint8 i = 0; i < 8; ++i) {
+		if (value == (0x10u << i)) {
+			dipswitch = i;
+			return;
+		}
+	}
+}
+
+static void M176DipSync(void) {
+	Sync();
+}
+
 void Init(CartInfo *info)
 {
 	/* Initialization for iNES and UNIF. subType and dipsw_enable must have been set. */
@@ -549,6 +572,7 @@ void Mapper176_Init(CartInfo *info) { /* .NES file */
 		}
 	}
 	Init(info);
+	FCEU_DIP_RegisterAdapter("Mapper 176 / FK23", M176DipGet, M176DipSet, M176DipSync);
 }
 
 void BMCFK23C_Init(CartInfo *info)	/* UNIF FK23C. Also includes mislabelled WAIXING-FS005, recognizable by their PRG-ROM size. */

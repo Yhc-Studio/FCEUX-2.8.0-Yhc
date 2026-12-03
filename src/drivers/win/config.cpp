@@ -19,6 +19,7 @@
  */
 
 #include "config.h"
+#include "../../dipswitch.h"
 #include "common.h"
 #include "main.h"
 #include "window.h"
@@ -222,6 +223,7 @@ static CFGSTRUCT fceuconfig[] =
 	ACS(recentProjectsArray[9]),
 
 	AC(AutoResumePlay),
+	AC(FCEUDipSwitchEnabled),
 	ACS(ResumeROM),
 
 	AC(gNoBGFillColor),

@@ -73,6 +73,7 @@ static void StateRestore(int version) {
 void Mapper414_Init(CartInfo* info) {
 	info->Power = M414Power;
 	info->Reset = M414Reset;
+	FCEU_DIP_RegisterLegacyByte("Mapper 414", &dipswitch, 0xF0, Sync);
 	GameStateRestore = StateRestore;
 	AddExState(&StateRegs, ~0, 0, 0);
 }

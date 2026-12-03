@@ -84,6 +84,7 @@ static void S74LS374NRestore(int version) {
 }
 
 void S74LS374N_Init(CartInfo *info) {
+	FCEU_DIP_RegisterLegacyByte("Sachen 74LS374N", &dip, 0x01, S74LS374NSynco);
 	info->Power = S74LS374NPower;
 	info->Reset = S74LS374NReset;
 	GameStateRestore = S74LS374NRestore;

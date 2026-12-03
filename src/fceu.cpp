@@ -21,6 +21,7 @@
 #include "types.h"
 #include "x6502.h"
 #include "fceu.h"
+#include "dipswitch.h"
 #include "ppu.h"
 #include "sound.h"
 #include "netplay.h"
@@ -214,6 +215,7 @@ static void FCEU_CloseGame(void)
 		}
 
 		GameInterface(GI_CLOSE);
+		FCEU_DIP_ClearGame();
 
 		FCEU_StateRecorderStop();
 
@@ -943,6 +945,7 @@ void ResetNES(void) {
 	FCEUMOV_AddCommand(FCEUNPCMD_RESET);
 	if (!GameInfo) return;
 	GameInterface(GI_RESETM2);
+	FCEU_DIP_ReapplyCurrent();
 	FCEU_ResetVideoFrameState(1);
 	FCEUSND_Reset();
 	FCEUPPU_Reset();
@@ -1083,6 +1086,7 @@ void PowerNES(void) {
 	GameInterface(GI_POWER);
 	if (GameInfo->type == GIT_VSUNI)
 		FCEU_VSUniPower();
+	FCEU_DIP_ReapplyCurrent();
 
 	//if we are in a movie, then reset the saveram
 	extern int disableBatteryLoading;

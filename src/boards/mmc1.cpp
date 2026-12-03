@@ -33,6 +33,13 @@ static uint32 NONBRAMSIZE; // size of non-battery-backed portion of WRAM
 static void (*MMC1CHRHook4)(uint32 A, uint8 V);
 static void (*MMC1PRGHook16)(uint32 A, uint8 V);
 static void(*MMC1WRAMHook8)(void);
+static uint8 Mapper1DatabaseDIP = 0;
+
+static DECLFR(Mapper1DIPRead) {
+	if (Mapper1DatabaseDIP && FCEU_DIP_IsEnabled() && FCEU_DIP_IsMatched())
+		return (uint8)FCEU_DIP_GetValue();
+	return RAM[A & 0x7FF];
+}
 
 static uint8 *WRAM = NULL;
 static uint8 *CHRRAM = NULL;
@@ -284,6 +291,8 @@ static void GenMMC1Power(void) {
 	lreset = 0;
 	SetWriteHandler(0x8000, 0xFFFF, MMC1_write);
 	SetReadHandler(0x8000, 0xFFFF, CartBR);
+	if (Mapper1DatabaseDIP)
+		SetReadHandler(0x1000, 0x1FFF, Mapper1DIPRead);
 
 	if (WRAMSIZE) {
 		FCEU_CheatAddRAM(8, 0x6000, WRAM);
@@ -312,6 +321,7 @@ static void GenMMC1Close(void) {
 }
 
 static void GenMMC1Init(CartInfo *info, int prg, int chr, int wram, int bram) {
+	Mapper1DatabaseDIP = 0;
 	is155 = 0;
 	submapper = info->submapper;
 	info->Close = GenMMC1Close;
@@ -348,6 +358,8 @@ void Mapper1_Init(CartInfo *info) {
 	int bs = info->battery ? 8 : 0;
 	int ws = DetectMMC1WRAMSize(info, &bs);
 	GenMMC1Init(info, 512, 256, ws, bs);
+	Mapper1DatabaseDIP = 1;
+	FCEU_DIP_RegisterAdapter("Mapper 1 (MMC1)", NULL, NULL, NULL);
 }
 
 /* Same as mapper 1, without respect for WRAM enable bit. */

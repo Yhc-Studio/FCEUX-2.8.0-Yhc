@@ -93,5 +93,6 @@ void Mapper237_Init(CartInfo* info) {
 	info->Power = M237Power;
 	info->Reset = M237Reset;
 	GameStateRestore = StateRestore;
+	FCEU_DIP_RegisterLegacyByte("Mapper 237", &dipswitch, 0x03, Sync);
 	AddExState(&StateRegs, ~0, 0, 0);
 }

@@ -26,6 +26,7 @@
 #include "ppu.h"
 
 #include "ines.h"
+#include "dipswitch.h"
 #include "unif.h"
 #include "state.h"
 #include "file.h"
@@ -1907,6 +1908,7 @@ int iNESLoad(const char* name, FCEUFILE* fp, int OverwriteVidMode) {
 	iNESGameCRC32 = combinedCRC32;
 	iNESCart.PRGCRC32 = prgCRC32;
 	iNESCart.CHRCRC32 = chrCRC32;
+	FCEU_DIP_BeginGame(iNESCart.PRGCRC32);
 
 	memcpy(&GameInfo->MD5, &iNESCart.MD5, sizeof(iNESCart.MD5));
 	for (int x = 0; x < 8; x++)

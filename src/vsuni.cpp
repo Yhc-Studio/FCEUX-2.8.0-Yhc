@@ -28,12 +28,16 @@
 #include "driver.h"
 #include "cart.h"
 #include "ines.h"
+#include "dipswitch.h"
 
 #include <cstring>
 #include <cstdio>
 
 static int DIPS_howlong = 0;
 uint8 vsdip = 0;
+
+static uint32 VSDIPGet(void) { return vsdip; }
+static void VSDIPSet(uint32 value) { vsdip = (uint8)value; }
 
 void FCEU_VSUniToggleDIP(int w) {
 	if (GameInfo->type != GIT_VSUNI) {
@@ -339,6 +343,7 @@ void FCEU_VSUniCheck(uint64 md5partial, int *MapperNo, uint8 *Mirroring) {
 			if (vs->ioption & VS_OPTION_PREDIP) {
 				vsdip = vs->predip;
 			}
+			FCEU_DIP_RegisterAdapter("Vs. System", VSDIPGet, VSDIPSet, NULL);
 			if ((vs->ioption & VS_OPTION_GUN) && !head.expansion) {
 				tofix |= 32;
 				GameInfo->input[0] = SI_ZAPPER;

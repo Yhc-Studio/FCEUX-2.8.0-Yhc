@@ -79,6 +79,7 @@ static void StateRestore(int version) {
 void BMCBS5_Init(CartInfo *info) {
 	info->Power = MBS5Power;
 	info->Reset = MBS5Reset;
+	FCEU_DIP_RegisterLegacyByte("BMC BS-5", &dip_switch, 0x03, Sync);
 	GameStateRestore = StateRestore;
 	AddExState(&StateRegs, ~0, 0, 0);
 }

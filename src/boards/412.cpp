@@ -79,5 +79,6 @@ void Mapper412_Init(CartInfo* info) {
 	pwrap = M412PW;
 	info->Power = M412Power;
 	info->Reset = M412Reset;
+	FCEU_DIP_RegisterLegacyByte("Mapper 412", &EXPREGS[4], 0x0F, NULL);
 	AddExState(EXPREGS, 5, 0, "EXPR");
 }

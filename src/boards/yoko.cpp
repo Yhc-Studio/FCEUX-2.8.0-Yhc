@@ -214,6 +214,7 @@ static void M83StateRestore(int version) {
 }
 
 void UNLYOKO_Init(CartInfo *info) {
+	FCEU_DIP_RegisterLegacyByte("UNL-YOKO", &dip, 0x03, UNLYOKOSync);
 	info->Power = UNLYOKOPower;
 	info->Reset = UNLYOKOReset;
 	MapIRQHook = UNLYOKOIRQHook;
@@ -222,6 +223,7 @@ void UNLYOKO_Init(CartInfo *info) {
 }
 
 void Mapper83_Init(CartInfo *info) {
+	FCEU_DIP_RegisterLegacyByte("Mapper 83", &dip, 0x01, M83Sync);
 	info->Power = M83Power;
 	info->Reset = M83Reset;
 	info->Close = M83Close;

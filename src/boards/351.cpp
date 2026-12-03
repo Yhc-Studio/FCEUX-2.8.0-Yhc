@@ -154,6 +154,7 @@ static void close(void) {
 }
 
 void Mapper351_Init(CartInfo* info) {
+	FCEU_DIP_RegisterLegacyByte("Mapper 351", &dip, 0xFF, sync);
 	int CHRRAMSIZE = info->CHRRamSize + info->CHRRamSaveSize;
 	MMC1_addExState();
 	MMC3_addExState();

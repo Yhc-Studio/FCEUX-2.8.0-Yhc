@@ -417,6 +417,9 @@ void Mapper124_Init(CartInfo* info)
 	mode[1] = 0;
 	audioEnable = 0;
 	dipValue = M124_DIP_DEFAULT;
+	/* Bit 7 is the coin input in M124ReadCoinDIP; keep the user DIP value
+	 * constrained to the actual seven DIP bits. */
+	FCEU_DIP_RegisterLegacyByte("Mapper 124", &dipValue, 0x7F, M124Sync);
 
 	/*
 	 * NRS calls iNES_SetSRAM().  Use FCEUX's common cartridge-RAM helper:

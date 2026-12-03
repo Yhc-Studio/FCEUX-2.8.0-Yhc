@@ -73,5 +73,6 @@ void Mapper463_Init(CartInfo *info)
 {
 	info->Power = Mapper463_Power;
 	info->Reset = Mapper463_Reset;
+	FCEU_DIP_RegisterLegacyByte("Mapper 463", &dipswitch, 0x07, Mapper463_Sync);
 	AddExState(StateRegs, ~0, 0, 0);
 }

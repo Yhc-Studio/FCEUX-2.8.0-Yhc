@@ -1380,13 +1380,27 @@
 #define IDC_BOOKMARK_SHORTCUT_PREFIX_TEXT 65534
 #define IDC_DEBUGGER_TEXT_X             65534
 
+
+#define ID_ENABLE_DIPSWITCH             40610
+#define ID_CONFIG_DIPSWITCH_SETTINGS    40611
+#define IDC_DIP_ENABLE_STATUS           1570
+#define IDC_DIP_GAME_NAME               1571
+#define IDC_DIP_CRC                     1572
+#define IDC_DIP_ADAPTER                 1573
+#define IDC_DIP_RAW_VALUE               1574
+#define IDC_DIP_CURRENT_VALUE           1575
+#define IDC_DIP_RESTORE_DEFAULT         1576
+#define IDC_DIP_APPLY                   1577
+#define IDC_DIP_APPLY_RESET             1578
+#define IDC_DIP_NOTE                    1579
+
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        315
-#define _APS_NEXT_COMMAND_VALUE         40016
-#define _APS_NEXT_CONTROL_VALUE         1563
+#define _APS_NEXT_COMMAND_VALUE         40612
+#define _APS_NEXT_CONTROL_VALUE         1612
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

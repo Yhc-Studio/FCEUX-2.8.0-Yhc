@@ -919,6 +919,7 @@ xcopy /y /d "$(ProjectDir)\..\src\drivers\win\7z_64.dll" "$(OutDir)"</Command>
     <ClCompile Include="..\src\drivers\win\ntview.cpp" />
     <ClCompile Include="..\src\drivers\win\OutputDS.cpp" />
     <ClCompile Include="..\src\drivers\win\palette.cpp" />
+    <ClCompile Include="..\src\drivers\win\dipswitchwin.cpp" />
     <ClCompile Include="..\src\drivers\win\ppuview.cpp" />
     <ClCompile Include="..\src\drivers\win\pref.cpp" />
     <ClCompile Include="..\src\drivers\win\ram_search.cpp" />
@@ -1327,6 +1328,7 @@ xcopy /y /d "$(ProjectDir)\..\src\drivers\win\7z_64.dll" "$(OutDir)"</Command>
     </ClCompile>
     <ClCompile Include="..\src\oldmovie.cpp" />
     <ClCompile Include="..\src\palette.cpp" />
+    <ClCompile Include="..\src\dipswitch.cpp" />
     <ClCompile Include="..\src\ppu.cpp" />
     <ClCompile Include="..\src\profiler.cpp" />
     <ClCompile Include="..\src\sound.cpp" />
@@ -1414,6 +1416,7 @@ xcopy /y /d "$(ProjectDir)\..\src\drivers\win\7z_64.dll" "$(OutDir)"</Command>
     <ClInclude Include="..\src\drivers\win\ntview.h" />
     <ClInclude Include="..\src\drivers\win\oakra.h" />
     <ClInclude Include="..\src\drivers\win\palette.h" />
+    <ClInclude Include="..\src\drivers\win\dipswitchwin.h" />
     <ClInclude Include="..\src\drivers\win\ppuview.h" />
     <ClInclude Include="..\src\drivers\win\pref.h" />
     <ClInclude Include="..\src\drivers\win\ram_search.h" />
@@ -1486,6 +1489,7 @@ xcopy /y /d "$(ProjectDir)\..\src\drivers\win\7z_64.dll" "$(OutDir)"</Command>
     <ClInclude Include="..\src\nsf.h" />
     <ClInclude Include="..\src\oldmovie.h" />
     <ClInclude Include="..\src\palette.h" />
+    <ClInclude Include="..\src\dipswitch.h" />
     <ClInclude Include="..\src\ppu.h" />
     <ClInclude Include="..\src\profiler.h" />
     <ClInclude Include="..\src\sound.h" />
@@ -1827,6 +1831,7 @@ xcopy /y /d "$(ProjectDir)\..\src\drivers\win\7z_64.dll" "$(OutDir)"</Command>
     <None Include="..\src\drivers\win\res\te_piano_9.bmp" />
     <None Include="..\src\drivers\win\res\te_piano_9_lostpos.bmp" />
     <None Include="..\src\drivers\win\res\te_piano_9_playback.bmp" />
+    <None Include="..\dip.cfg" />
     <None Include="..\src\ops.inc" />
     <None Include="..\src\pputile.inc" />
   </ItemGroup>
@@ -1894,4 +1899,16 @@ xcopy /y /d "$(ProjectDir)\..\src\drivers\win\7z_64.dll" "$(OutDir)"</Command>
     </VisualStudio>
   </ProjectExtensions>
   <!-- ================ UNDUPOBJ ================ -->
+  <!-- Unified DIP Switch database deployment. -->
+  <Target Name="CopyFCEUXDIPDatabase" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)" Condition="!Exists('$(OutDir)')" />
+    <Copy SourceFiles="$(ProjectDir)..\dip.cfg"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(ProjectDir)..\dip.cfg')"
+          ContinueOnError="WarnAndContinue" />
+    <Warning Text="FCEUX DIP database not found: $(ProjectDir)..\dip.cfg"
+             Condition="!Exists('$(ProjectDir)..\dip.cfg')" />
+  </Target>
+
 </Project>

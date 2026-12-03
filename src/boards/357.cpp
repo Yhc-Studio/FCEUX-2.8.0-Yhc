@@ -83,6 +83,7 @@ static DECLFW(M357WriteUNROM) {
 }
 
 static void M357Power(void) {
+	dipswitch = 0;
 	preg[0] = 0;
 	preg[1] = 0;
 	IRQa = IRQCount = 0;
@@ -117,6 +118,7 @@ static void StateRestore(int version) {
 }
 
 void Mapper357_Init(CartInfo *info) {
+	FCEU_DIP_RegisterLegacyByte("Mapper 357", &dipswitch, 0x03, Sync);
 	info->Reset = M357Reset;
 	info->Power = M357Power;
 	MapIRQHook = M357IRQHook;
